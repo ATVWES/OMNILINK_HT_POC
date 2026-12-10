@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Public AllStarLink node list; plain HTTP fallback for radios whose old CA store can't verify the HTTPS cert. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">allmondb.allstarlink.org</domain>
+    </domain-config>
+</network-security-config>

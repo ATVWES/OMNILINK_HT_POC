@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="navy_dark">#FF0E141C</color>
+    <color name="navy">#FF16202B</color>
+    <color name="steel">#FF2B3743</color>
+    <color name="steel_light">#FF8A9BAA</color>
+    <color name="amber">#FFFFB347</color>
+    <color name="cyan">#FF4FD8E8</color>
+    <color name="text_primary">#FFE6EDF3</color>
+</resources>

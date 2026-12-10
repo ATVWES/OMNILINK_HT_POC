@@ -1,0 +1,1314 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f2f2f2">
+<title>OmniLink HT Monitor</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="icon-180.png">
+<script>
+  // iOS fetches the home-screen icon on its own and gives up on an untrusted (self-signed) cert.
+  // Inline it as a data: URL using this page's already-accepted connection.
+  fetch('icon-180.png').then((r) => r.blob()).then((b) => {
+    const fr = new FileReader();
+    fr.onload = () => { const l = document.querySelector('link[rel="apple-touch-icon"]'); if (l) l.href = fr.result; };
+    fr.readAsDataURL(b);
+  }).catch(() => {});
+</script>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="HT Monitor">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<script>
+  // Relative URLs (radio.png, ../api, ../ws) need the folder form: /omnilink/ht-monitor/
+  if (!location.pathname.endsWith('/') && !location.pathname.endsWith('.html')) location.replace(location.pathname + '/' + location.search + location.hash);
+</script>
+<!-- Radio artwork: radio.png from HTCommander (https://github.com/Ylianst/HTCommander), Apache-2.0. -->
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; overscroll-behavior: none; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { height: 100dvh; display: flex; flex-direction: column; background: #8a8a8a; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; padding-top: env(safe-area-inset-top); }
+  header { display: flex; align-items: center; gap: 18px; padding: 12px 14px; background: #f2f2f2; box-shadow: 0 1px 3px #0004; font-size: 18px; z-index: 2; }
+  header a, header button { color: #111; text-decoration: none; background: none; border: 0; font: inherit; padding: 0; cursor: pointer; }
+  header .spacer { flex: 1; }
+  header .dot { width: 10px; height: 10px; border-radius: 50%; background: #999; }
+  header .dot.on { background: #2cbf4a; } header .dot.wait { background: #e6a700; } header .dot.err { background: #d33; }
+
+  /* Image 259x550: show rows 19..528 (antenna tip + empty bottom chopped), stretched 1.25x wide. */
+  .stage { flex: 1 1 0; min-height: 0; display: flex; justify-content: center; align-items: flex-start; background: linear-gradient(#9a9a9a, #7c7c7c); overflow: hidden; container-type: size; padding-bottom: env(safe-area-inset-bottom); }
+  .clip { position: relative; width: min(100cqw, calc(100cqh * 323.75 / 509)); height: 100cqh; overflow: hidden; }
+  .radio { position: absolute; left: 0; top: -3.73%; width: 100%; height: 108.06%; container-type: inline-size; }
+  .radio img { width: 100%; height: 100%; display: block; pointer-events: none; }
+  .hot { position: absolute; border-radius: 6px; cursor: pointer; }
+  .hot:active { background: #fff3; }
+  .plate { position: absolute; left: 27%; top: 15%; width: 50%; height: 5.5%; display: flex; align-items: center; justify-content: center; color: #ccc; font-size: 5.2cqw; letter-spacing: .5px; cursor: pointer; touch-action: none; }
+  .modal { position: fixed; inset: 0; z-index: 10; display: none; align-items: center; justify-content: center; background: #0009; padding: 16px; }
+  .modal.open { display: flex; }
+  .modal form { width: min(360px, 100%); max-height: 100%; overflow-y: auto; background: #23272b; color: #eee; border: 1px solid #555; border-radius: 12px; padding: 14px 16px; box-shadow: 0 8px 30px #000a; -webkit-user-select: text; user-select: text; }
+  .modal h3 { margin: 0 0 10px; font-size: 17px; color: #ffb347; }
+  .modal label { display: block; font-size: 12px; color: #aaa; margin: 8px 0 3px; }
+  .modal input { width: 100%; padding: 9px 10px; font-size: 16px; border-radius: 7px; border: 1px solid #555; background: #111; color: #fff; }
+  .modal .row { display: flex; gap: 10px; } .modal .row > div { flex: 1; }
+  .modal .btns { display: flex; gap: 10px; margin-top: 14px; }
+  .modal .btns button { flex: 1; padding: 10px; font-size: 16px; border-radius: 8px; border: 0; cursor: pointer; }
+  .modal .save { background: #e47a17; color: #fff; font-weight: 700; } .modal .cancel { background: #444; color: #ddd; }
+  .modal .sethead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; } .modal .sethead h3 { flex: 1; margin: 0; text-align: center; }
+  .modal .sethead button { flex: 0 0 auto; padding: 6px 12px; font-size: 15px; border-radius: 8px; border: 0; background: #444; color: #ddd; cursor: pointer; }
+  .modal .setview { display: none; } .modal .setview.on { display: block; }
+  .modal .menuitem, .modal .wide { display: block; width: 100%; margin: 8px 0; padding: 13px; font-size: 16px; text-align: left; border-radius: 8px; border: 1px solid #555; background: #2e3338; color: #eee; cursor: pointer; }
+  .modal .wide { text-align: center; } .modal .wide.danger { background: #6b1d1d; border-color: #a33; color: #fff; }
+  .modal .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .modal .opts button { padding: 10px 8px; font-size: 14px; border-radius: 8px; border: 1px solid #555; background: #2e3338; color: #eee; cursor: pointer; }
+  .modal .opts button.on { border-color: #e47a17; background: #3a2a1a; } .modal .opts button.learn { border-color: #7fd6ff; }
+  .modal select { width: 100%; padding: 9px; font-size: 15px; border-radius: 7px; border: 1px solid #555; background: #111; color: #fff; }
+  .modal .note { font-size: 12px; color: #aaa; margin: 6px 0; }
+  .modal .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+  .modal .stats div { background: #111; border: 1px solid #444; border-radius: 8px; padding: 10px; } .modal .stats span { display: block; font-size: 11px; color: #aaa; }
+  .modal .stats b { font-size: 20px; color: #ffb347; }
+  .modal .acrow { display: flex; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid #333; } .modal .acrow > div { flex: 1; min-width: 0; }
+  .modal .acrow small { display: block; color: #aaa; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .modal .acrow button { padding: 7px 11px; border-radius: 6px; border: 0; background: #444; color: #ddd; cursor: pointer; } .modal .acrow button.use { background: #e47a17; color: #fff; }
+  .screen { position: absolute; left: 18.5%; top: 24.8%; width: 64.8%; height: 26.8%; border-radius: 6px; background: #050505; color: #eee; padding: 6% 7%; display: flex; flex-direction: column; overflow: hidden; }
+  .screen .l1 { color: #e6d200; font-size: 7.2cqw; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .screen .s1 { color: #e6d200; font-size: 3.7cqw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .screen hr { border: 0; border-top: 1px solid #aaa; margin: 3.2cqw 0 2.4cqw; }
+  .ameter { position: relative; height: 1.8cqw; margin: 2.6cqw 0 2cqw; border-radius: 1cqw; overflow: hidden;
+            background: repeating-linear-gradient(90deg, #2a2a2a 0 calc(10% - 1px), #555 calc(10% - 1px) 10%); border: 1px solid #777; }
+  .ameter i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: linear-gradient(90deg, #3ad35a 0 60%, #e6d200 60% 85%, #ff5a3a 85%); background-size: var(--full, 100%) 100%; }
+  .ameter.tx i { background: linear-gradient(90deg, #ffb347 0 70%, #ff5a3a 70%); background-size: var(--full, 100%) 100%; }
+  .screen .l2 { font-size: 6cqw; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .screen .s2 { font-size: 3.5cqw; color: #ccc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .screen .foot { margin-top: auto; display: flex; justify-content: space-between; font-size: 3.2cqw; color: #aaa; }
+  .screen .rx { color: #3ad35a; font-weight: 700; visibility: hidden; }
+  .screen .rx.on { visibility: visible; }
+  .screen .tap { color: #ffb347; }
+  /* Screen only: radios with physical keys show just the LCD, full size. */
+  header #setBtn { display: none; }
+  body.screen-only header #setBtn { display: inline; }
+  body.screen-only .stage { background: #050505; }
+  body.screen-only .clip { width: 100%; }
+  body.screen-only .radio { top: 0; height: 100%; }
+  body.screen-only .radio > :not(.screen) { display: none; }
+  body.screen-only .screen { left: 0; top: 0; width: 100%; height: 100%; border-radius: 0; }
+
+  .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: #222d; color: #fff; padding: 8px 14px; border-radius: 8px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; }
+  .toast.show { opacity: 1; }
+  .knob { position: absolute; left: 62%; top: 0; width: 32%; height: 11%; touch-action: none; cursor: ew-resize; }
+  .sideptt { position: absolute; left: 0; top: 18%; width: 9%; height: 16%; touch-action: none; cursor: pointer; border-radius: 4px; }
+  .ptt { position: absolute; left: 20.3%; top: 84.7%; width: 61.5%; height: 10.4%; border-radius: 3cqw; touch-action: none; cursor: pointer;
+         display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 4.8cqw; letter-spacing: 1px; color: #2a1300;
+         background: linear-gradient(#ffa449, #e47a17 55%, #c9640c); border: 1px solid #5a2c05;
+         box-shadow: inset 0 1px 0 #ffd6a8, inset 0 -2px 0 #0003, 0 2px 3px #000a; }
+  .ptt.tx, .ptt:active { background: linear-gradient(#ff7a2e, #d4530b); box-shadow: inset 0 2px 4px #0006; color: #fff; }
+  .sideptt.tx { background: #ff7a2e66; }
+  .screen .tx { color: #ff5a3a; font-weight: 700; }
+  .screen .entry { color: #7fd6ff; }
+  .key { border-radius: 2cqw; }
+  .fav { position: absolute; inset: 0; display: none; flex-direction: column; justify-content: center; gap: 1.2cqw; padding: 4cqw 5cqw;
+         background: #1d2733f2; border: 1px solid #7fd6ff; border-radius: 6px; color: #fff; }
+  .fav.open { display: flex; }
+  .fav .fh { display: flex; justify-content: space-between; font-size: 3.4cqw; color: #7fd6ff; }
+  .fav .fn { font-size: 6.4cqw; color: #ffe14d; line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fav .fs { font-size: 3.6cqw; color: #ccc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fav .ft { margin-top: 1.5cqw; font-size: 3cqw; color: #9ab; }
+  #dlist { justify-content: flex-start; }
+  .ditems { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 1cqw; margin-top: 1cqw; }
+  .ditem { display: flex; justify-content: space-between; gap: 2cqw; background: #24344a; color: #fff; border: 1px solid #3c5a7a; border-radius: 4px;
+           padding: 1.5cqw 2.5cqw; font: inherit; font-size: 3.6cqw; cursor: pointer; text-align: left; }
+  .ditem span:last-child { color: #ffe14d; }
+  .modal .dmrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-bottom: 1px solid #333; font-size: 14px; }
+  .modal .dmrow button { background: #444; color: #f88; border: 0; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  .modal .dmempty { color: #888; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <a href="../">OmniLink</a>
+  <button id="muteBtn" type="button">Audio</button>
+  <button id="setBtn" type="button">Settings</button>
+  <a href="../base-monitor/" title="Switch to the base radio view">View: Base</a>
+  <span class="spacer"></span>
+  <span id="dvDot" class="dot" title="DVSwitch"></span>
+</header>
+
+<div class="stage">
+  <div class="clip">
+    <div class="radio">
+      <img src="radio.png" alt="">
+      <div class="plate" id="plate">OmniLink</div>
+      <div class="screen">
+        <div class="l1" id="dvName">DVSwitch</div>
+        <div class="s1" id="dvSub">Starting...</div>
+        <div class="ameter" id="ameter" title="Audio level (RX green / TX orange)"><i id="ameterBar"></i></div>
+        <div class="l2" id="keyName">Not linked</div>
+        <div class="s2" id="keySub">Type a node, press green</div>
+        <div class="foot"><span id="hint"></span><span id="online"></span><span class="rx" id="rx">RX</span></div>
+        <div class="fav" id="fav">
+          <div class="fh"><span>&#9733; Favorites</span><span id="favPos"></span></div>
+          <div class="fn" id="favName"></div>
+          <div class="fs" id="favSub"></div>
+          <div class="ft">&#9664; &#9654; browse &middot; Green connect &middot; Red close</div>
+        </div>
+        <div class="fav" id="dlist">
+          <div class="fh"><span>DTMF codes</span><span>tap to send &middot; Red close</span></div>
+          <div class="ditems" id="dItems"></div>
+        </div>
+      </div>
+      <!-- green = connect typed node / favorite / DVSwitch, red = disconnect, left/right = favorites popup,
+           up/down = switch DVSwitch account, long-press screen = save linked node as favorite,
+           keypad = type node (* = backspace), # = DTMF entry, ## = edit saved DTMF, hold # = saved DTMF list,
+           knob = swipe left vol up / right vol down, side key + bottom key = PTT (hold) -->
+      <div class="knob" id="knob" title="Swipe: left = volume up, right = volume down"></div>
+      <div class="sideptt" id="sidePtt" title="PTT"></div>
+      <div class="hot" id="btnGreen" style="left:21%;top:54.5%;width:15.5%;height:9%" title="Connect DVSwitch"></div>
+      <div class="hot" id="btnLeft"  style="left:37%;top:56.5%;width:9%;height:5%" title="Previous favorite"></div>
+      <div class="hot" id="btnRight" style="left:55%;top:56.5%;width:9%;height:5%" title="Next favorite"></div>
+      <div class="hot" id="btnUp"    style="left:46%;top:54%;width:9%;height:4%" title="Previous DVSwitch account"></div>
+      <div class="hot" id="btnDown"  style="left:46%;top:60%;width:9%;height:4%" title="Next DVSwitch account"></div>
+      <div class="hot" id="btnRed"   style="left:65%;top:54.5%;width:16%;height:9%" title="Disconnect DVSwitch"></div>
+      <div class="ptt" id="ptt">PTT</div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+<div class="modal" id="dtmfModal">
+  <form id="dtmfForm" autocomplete="off">
+    <h3>Saved DTMF codes</h3>
+    <div id="dmList"></div>
+    <div class="row">
+      <div><label for="dmLabel">Name</label><input id="dmLabel" maxlength="30" placeholder="Link East Coast"></div>
+      <div><label for="dmCode">DTMF</label><input id="dmCode" maxlength="32" placeholder="*327339" spellcheck="false" autocapitalize="characters"></div>
+    </div>
+    <div class="btns"><button type="button" class="cancel" id="dmCancel">Cancel</button><button type="button" class="cancel" id="dmAdd">+ Add</button><button type="submit" class="save">Save</button></div>
+  </form>
+</div>
+<div class="modal" id="setModal">
+  <form id="setForm" autocomplete="off">
+    <div class="sethead"><button type="button" id="setBack">&#8249; Back</button><h3 id="setTitle">Settings</h3><button type="button" id="setClose">&times;</button></div>
+    <div class="setview" id="view-menu">
+      <button type="button" class="menuitem" data-view="bt">1. Bluetooth PTT mic</button>
+      <button type="button" class="menuitem" data-view="srv">2. Server status</button>
+      <button type="button" class="menuitem" data-view="acct">3. Accounts</button>
+    </div>
+    <div class="setview" id="view-bt">
+      <p class="note" id="btStatus"></p>
+      <button type="button" class="wide" id="btConnect">Connect BLE PTT mic</button>
+      <label>Mic buttons (tap Assign, then press the button on the mic)</label>
+      <div id="btMap"></div>
+      <label>PTT quick presets</label>
+      <div class="opts">
+        <button type="button" data-preset="vol-up">Volume Up</button>
+        <button type="button" data-preset="vol-down">Volume Down</button>
+        <button type="button" data-preset="media">Media play/pause (toggle)</button>
+      </div>
+      <button type="button" class="wide" id="btClear">Clear all mic buttons</button>
+      <button type="button" class="wide" id="btRoute">Use Bluetooth mic for audio</button>
+      <label for="micSel">Microphone</label><select id="micSel"></select>
+      <label for="spkSel" id="spkLbl">Speaker</label><select id="spkSel"></select>
+      <p class="note">Pair the mic (e.g. BTECH BHM-88) in the phone/PC Bluetooth settings first for audio. Then tap <b>Assign</b> next to a button and press that button on the mic. Up/Down switch DVSwitch accounts, Left/Right browse favorites, Green/Red work like the radio's keys. BLE buttons need Chrome/Edge or Bluefy (not Safari); key and media buttons work wherever the phone passes them to the browser.</p>
+    </div>
+    <div class="setview" id="view-srv">
+      <div class="stats">
+        <div><span>CPU</span><b id="srvCpu">&ndash;</b></div><div><span>Temperature</span><b id="srvTemp">&ndash;</b></div>
+        <div><span>Throttled</span><b id="srvThr">&ndash;</b></div><div><span>Power supply</span><b id="srvPwr">&ndash;</b></div>
+      </div>
+      <button type="button" class="wide danger" id="srvReboot">Reboot server</button>
+    </div>
+    <div class="setview" id="view-acct">
+      <div id="acctList"></div>
+      <button type="button" class="wide" id="acctAdd">+ Add account</button>
+    </div>
+  </form>
+</div>
+<div class="modal" id="credModal">
+  <form id="credForm" autocomplete="off">
+    <h3>DVSwitch / IAX login</h3>
+    <label for="cfName">Channel name</label><input id="cfName" maxlength="40" placeholder="AllStar">
+    <div class="row">
+      <div><label for="cfHost">IAX host</label><input id="cfHost" maxlength="128" required autocapitalize="off" spellcheck="false"></div>
+      <div style="flex:0 0 84px"><label for="cfPort">Port</label><input id="cfPort" inputmode="numeric" pattern="\d{1,5}" maxlength="5" placeholder="4569"></div>
+    </div>
+    <div class="row">
+      <div><label for="cfNode">Node</label><input id="cfNode" inputmode="numeric" pattern="\d{3,7}" maxlength="7" required></div>
+      <div><label for="cfCall">Callsign (caller ID)</label><input id="cfCall" maxlength="16" autocapitalize="characters"></div>
+    </div>
+    <label for="cfUser">Username</label><input id="cfUser" maxlength="64" required autocapitalize="off" spellcheck="false">
+    <label for="cfPass">Password</label><input id="cfPass" type="password" maxlength="128" autocomplete="new-password" placeholder="leave blank to keep current">
+    <div class="btns"><button type="button" class="cancel" id="cfCancel">Cancel</button><button type="button" class="cancel" id="cfNew">+ Add new</button><button type="submit" class="save">Update</button></div>
+  </form>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const ACCT_KEY = 'omnilink.dvSwitchAccounts';   // shared with Radio > Networks
+  const FAV_KEY = 'omnilink.asl3.favorites';      // shared with the OmniLink AllStar page
+  const DTMF_KEY = 'omnilink.htMonitor.dtmf';
+  const BT_KEY = 'omnilink.htMonitor.btPtt';
+  const MIC_KEY = 'omnilink.htMonitor.mic';
+  const SPK_KEY = 'omnilink.htMonitor.spk';
+  const DTMF_RE = /^[0-9*#A-D]{1,32}$/;
+  const ACCT_IDX_KEY = 'omnilink.htMonitor.account';
+  const MUTE_KEY = 'omnilink.htMonitor.muted';
+  const VOL_KEY = 'omnilink.htMonitor.volume';
+  const NODE_RE = /^\d{3,7}$/;
+  // Served at /omnilink/ht-monitor/ or /m.omnilink/ht-monitor/; API/WS/assets live under /omnilink/.
+  // The Android wrapper injects window.OMNILINK_ROOT when serving this page from bundled assets.
+  const ROOT = window.OMNILINK_ROOT ? new URL(window.OMNILINK_ROOT, location.href)
+    : location.pathname.startsWith('/m.omnilink/') ? new URL('/omnilink/', location.href) : new URL('../', location.href);
+  const api = (p) => new URL('api/' + p, ROOT).toString();
+  const $ = (id) => document.getElementById(id);
+  if (window.OMNILINK_SCREEN_ONLY || new URLSearchParams(location.search).has('screen')) document.body.classList.add('screen-only');
+
+  const S = {
+    names: new Map(), raw: [], accounts: [], favorites: [], favIdx: 0, favOpen: false, favTimer: 0, acctIdx: Number(localStorage.getItem(ACCT_IDX_KEY)) || 0,
+    asl: null, busyNode: '', ws: null, wsWanted: true, retry: 0, retryTimer: 0,
+    dv: { registered: false, connecting: false, error: '' },
+    audio: null, gain: null, nextTime: 0, lastRx: 0, muted: localStorage.getItem(MUTE_KEY) === '1',
+    volume: Math.max(0, Math.min(100, Number(localStorage.getItem(VOL_KEY) ?? 70))), volShownAt: 0,
+    callsign: '', entry: '', entryTimer: 0, dtmf: null, dtmfTimer: 0,
+  };
+  const tx = { active: false, stream: null, src: null, proc: null, sink: null };
+
+  // ---------- helpers ----------
+  let toastTimer = 0;
+  function toast(msg) {
+    const el = $('toast'); el.textContent = msg; el.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+  const nodeInfo = (id) => S.names.get(String(id)) || { name: 'Node ' + id, loc: '' };
+
+  async function loadNames() {
+    for (const file of ['gmrshub-nodes.txt', 'allstar-nodes.txt']) {
+      try {
+        const text = await (await fetch(new URL('assets/' + file, ROOT), { cache: 'force-cache' })).text();
+        for (const line of text.split('\n')) {
+          const [id, name, loc] = line.split('|');
+          if (NODE_RE.test(id || '') && !S.names.has(id)) S.names.set(id, { name: (name || '').trim() || 'Node ' + id, loc: (loc || '').trim() });
+        }
+      } catch { /* names are cosmetic */ }
+    }
+  }
+
+  // ---------- DVSwitch accounts (same store as the Radio page) ----------
+  async function loadAccounts() {
+    let list = null;
+    try {
+      const r = await fetch(api('device/dvswitch'), { cache: 'no-store' });
+      const d = r.ok ? await r.json() : null;
+      if (Array.isArray(d?.accounts)) list = d.accounts;
+    } catch { /* fall back to browser copy */ }
+    if (!list) { try { list = JSON.parse(localStorage.getItem(ACCT_KEY) || 'null'); } catch { list = null; } }
+    S.raw = Array.isArray(list) ? list : [];
+    S.accounts = S.raw.filter((a) => a && a.enabled && a.host && a.username);
+  }
+  const account = () => S.accounts.length ? S.accounts[((S.acctIdx % S.accounts.length) + S.accounts.length) % S.accounts.length] : null;
+
+  // ---------- credentials menu (long-press the callsign plate) ----------
+  function openCreds(target) {
+    navigator.vibrate?.(25);
+    // target: undefined = current account, an account object = that one, null = blank new account.
+    const a = target === null ? {} : (target || account() || {});
+    S.editIdx = target === null ? 'new' : S.raw.indexOf(target || account());
+    $('cfName').value = a.channelName || '';
+    $('cfHost').value = a.host || '';
+    $('cfPort').value = a.port || '4569';
+    $('cfNode').value = a.node || '';
+    $('cfCall').value = a.callerId || (target === null ? '' : S.callsign) || '';
+    $('cfUser').value = a.username || '';
+    $('cfPass').value = '';
+    $('credModal').classList.add('open');
+  }
+  function closeCreds() { $('credModal').classList.remove('open'); $('cfPass').value = ''; }
+  async function saveCreds(e, asNew = false) {
+    e.preventDefault();
+    const host = $('cfHost').value.trim();
+    const port = $('cfPort').value.trim() || '4569';
+    const node = $('cfNode').value.trim();
+    const username = $('cfUser').value.trim();
+    if (!host || !username) { toast('Host and username are required'); return; }
+    if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) { toast('Port must be 1-65535'); return; }
+    if (!NODE_RE.test(node)) { toast('Node must be 3-7 digits'); return; }
+
+    await loadAccounts();                     // edit the freshest copy
+    const raw = S.raw.slice();
+    let idx = asNew || S.editIdx === 'new' ? -1 : (S.editIdx >= 0 ? S.editIdx : raw.indexOf(account()));
+    if (idx < 0) idx = raw.findIndex((a) => !a || !a.host);
+    if (idx < 0) idx = raw.length;
+    if (idx >= 10) { toast('All 10 account slots are used'); return; }
+    const prev = asNew ? {} : (raw[idx] || {});
+    const pass = $('cfPass').value;
+    if (asNew && !pass) { toast('Enter a password for the new account'); return; }
+    const next = {
+      protocol: 'IAX2', codec: 'ULAW', transmitLevel: 68, receiveLevel: 68, autoloadNode: true,
+      supermonUrl: '', supermonUsername: '', supermonPassword: '', callerNumber: '',
+      ...prev,
+      channelName: $('cfName').value.trim(),
+      host, port, node, username,
+      callerId: $('cfCall').value.trim().toUpperCase(),
+      password: pass || prev.password || '',
+      enabled: true,
+    };
+    raw[idx] = next;
+    for (let i = 0; i < raw.length; i++) if (!raw[i]) raw[i] = {};
+    try {
+      const r = await fetch(api('device/dvswitch'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accounts: raw }) });
+      if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || 'HTTP ' + r.status); }
+    } catch (err) { toast('Save failed: ' + err.message); return; }
+    try { localStorage.setItem(ACCT_KEY, JSON.stringify(raw)); } catch { /* storage off */ }
+    closeCreds();
+    S.raw = raw;
+    S.accounts = raw.filter((a) => a && a.enabled && a.host && a.username);
+    S.acctIdx = Math.max(0, S.accounts.indexOf(next));
+    localStorage.setItem(ACCT_IDX_KEY, String(S.acctIdx));
+    toast('Saved - connecting DVSwitch');
+    S.retry = 0; dvConnect();
+  }
+
+  // ---------- DVSwitch bridge socket ----------
+  function wsUrl() {
+    const u = new URL('ws/dvswitch', ROOT);
+    u.protocol = ROOT.protocol === 'https:' ? 'wss:' : 'ws:';
+    return u.toString();
+  }
+
+  function dvConnect() {
+    clearTimeout(S.retryTimer);
+    dvClose();
+    const a = account();
+    if (!a) { S.dv = { registered: false, connecting: false, error: 'No DVSwitch login - set one in Radio > Networks' }; paint(); return; }
+    S.wsWanted = true;
+    S.dv = { registered: false, connecting: true, error: '' }; paint();
+    let ws;
+    try { ws = new WebSocket(wsUrl()); } catch (e) { S.dv.error = String(e.message || e); scheduleRetry(); return; }
+    ws.binaryType = 'arraybuffer';
+    S.ws = ws;
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: 'connect', host: a.host, port: a.port, callerId: a.callerId, callerNumber: a.callerNumber, node: a.node, username: a.username, password: a.password }));
+    };
+    ws.onmessage = (ev) => {
+      if (typeof ev.data !== 'string') { playPcm(ev.data); return; }
+      let m; try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.type === 'status') {
+        S.dv = { registered: !!m.registered, connecting: !!m.connecting, error: m.error || '' };
+        if (m.registered) S.retry = 0;
+        paint();
+      }
+    };
+    ws.onclose = () => {
+      if (S.ws !== ws) return;
+      S.ws = null;
+      S.dv = { registered: false, connecting: false, error: S.dv.error || 'Bridge disconnected' };
+      paint();
+      if (S.wsWanted) scheduleRetry();
+    };
+  }
+  function dvClose() {
+    const ws = S.ws; S.ws = null;
+    if (!ws) return;
+    try { if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'disconnect' })); } catch { /* closing */ }
+    try { ws.close(); } catch { /* closing */ }
+  }
+  function scheduleRetry() {
+    clearTimeout(S.retryTimer);
+    const delay = Math.min(15000, 2000 * 2 ** S.retry++);
+    S.retryTimer = setTimeout(dvConnect, delay);
+  }
+
+  // ---------- audio (PCM16LE mono 8 kHz) ----------
+  function ensureAudio() {
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { /* Safari only */ }
+    if (!S.audio) { try { S.audio = new Ctor({ latencyHint: 'interactive' }); } catch { return; } }
+    if (!S.gain) {
+      S.gain = S.audio.createGain();
+      // Play through an <audio> element: iOS mutes raw Web Audio when the silent switch is on.
+      try {
+        const dest = S.audio.createMediaStreamDestination();
+        const el = document.createElement('audio');
+        el.autoplay = true; el.playsInline = true; el.setAttribute('playsinline', '');
+        el.srcObject = dest.stream;
+        document.body.append(el);
+        S.gain.connect(dest);
+        S.audioEl = el;
+        applySink();
+      } catch { S.gain.connect(S.audio.destination); }
+      applyVolume();
+    }
+    if (S.audioEl && S.audioEl.paused) S.audioEl.play().catch(() => {});
+    if (S.audio.state !== 'running') S.audio.resume().then(paint, () => {});
+    paint();
+  }
+  function applyVolume() {
+    if (S.gain) S.gain.gain.value = S.muted ? 0 : (S.volume / 70) ** 2;   // 70 = unity
+  }
+  function setVolume(v) {
+    S.volume = Math.max(0, Math.min(100, v));
+    localStorage.setItem(VOL_KEY, String(S.volume));
+    S.volShownAt = Date.now();
+    applyVolume(); paint();
+    clearTimeout(setVolume.t); setVolume.t = setTimeout(paint, 1600);
+  }
+  // ---------- audio level meter (the bar between the two screen lines) ----------
+  // RX: DVSwitch audio (16-bit PCM); TX: mic samples while PTT. -45..0 dBFS;
+  // anything quieter (line noise / silent frames) reads 0.
+  const meter = { level: 0, peak: 0, tx: false };
+  function meterFeed(data, isTx) {
+    let sum = 0, n = 0;
+    if (data instanceof ArrayBuffer) {
+      const v = new DataView(data); n = data.byteLength >> 1;
+      for (let i = 0; i < n; i++) { const s = v.getInt16(i * 2, true) / 32768; sum += s * s; }
+    } else { n = data.length; for (let i = 0; i < n; i++) sum += data[i] * data[i]; }
+    if (!n) return;
+    const db = 10 * Math.log10(sum / n + 1e-12);
+    const pct = db < -45 ? 0 : Math.min(100, ((db + 45) / 45) * 100);
+    meter.peak = Math.max(meter.peak, pct); meter.tx = isTx;
+  }
+  (function meterLoop() {
+    const bar = $('ameterBar');
+    if (bar) {
+      meter.level = Math.max(meter.peak, meter.level * 0.85);   // rise instantly, fall back smoothly
+      meter.peak = 0;
+      const pct = meter.level < 1 ? 0 : meter.level;
+      bar.style.width = pct.toFixed(1) + '%';
+      bar.style.setProperty('--full', pct > 0 ? (10000 / pct).toFixed(1) + '%' : '100%');   // keep the colour zones fixed
+      $('ameter').classList.toggle('tx', meter.tx && tx.active);
+    }
+    requestAnimationFrame(meterLoop);
+  })();
+
+  function playPcm(buf) {
+    S.lastRx = Date.now();
+    meterFeed(buf, false);
+    const ctx = S.audio;
+    if (!ctx || !S.gain || ctx.state !== 'running' || S.muted || tx.active) return;
+    if (audioClockDrifted(ctx)) { rebuildAudio(); return; }
+    const n = buf.byteLength >> 1; if (!n) return;
+    const view = new DataView(buf);
+    const out = ctx.createBuffer(1, n, 8000);
+    const ch = out.getChannelData(0);
+    for (let i = 0; i < n; i++) ch[i] = view.getInt16(i * 2, true) / 32768;
+    const now = ctx.currentTime;
+    if (S.nextTime < now || S.nextTime > now + 0.4) S.nextTime = now + 0.06;
+    const src = ctx.createBufferSource(); src.buffer = out; src.connect(S.gain); src.start(S.nextTime);
+    S.nextTime += out.duration;
+  }
+
+  // When the phone switches audio route (Bluetooth mic / call mode) the output
+  // can keep running at the old rate: audio plays slow (low pitch) and lags.
+  // Compare the audio clock with wall time and rebuild the context if it drifts.
+  function audioClockDrifted(ctx) {
+    const wall = performance.now() / 1000;
+    const ref = S.clockRef;
+    if (!ref || ref.ctx !== ctx) { S.clockRef = { ctx, a: ctx.currentTime, w: wall }; return false; }
+    const dw = wall - ref.w;
+    if (dw < 4) return false;
+    const ratio = (ctx.currentTime - ref.a) / dw;
+    S.clockRef = { ctx, a: ctx.currentTime, w: wall };
+    return dw < 8 && (ratio < 0.96 || ratio > 1.04);   // ignore gaps (tab in background)
+  }
+  function rebuildAudio() {
+    if (tx.active) return;
+    try { S.audioEl?.remove(); } catch { /* gone */ }
+    try { S.audio?.close(); } catch { /* closed */ }
+    S.audio = S.gain = S.audioEl = S.clockRef = null;
+    S.nextTime = 0;
+    ensureAudio();
+  }
+  if (navigator.mediaDevices?.addEventListener) {
+    navigator.mediaDevices.addEventListener('devicechange', () => { if (S.audio) setTimeout(rebuildAudio, 500); });
+  }
+
+  // ---------- PTT: mic -> PCM16LE 8 kHz, 160-sample frames ----------
+  async function pttDown(el) {
+    if (tx.active) return;
+    if (!S.ws || S.ws.readyState !== 1 || !S.dv.registered) { toast('DVSwitch not connected'); return; }
+    ensureAudio();
+    const ctx = S.audio; if (!ctx) return;
+    tx.active = true; tx.el = el; el.classList.add('tx'); paint();
+    try {
+      if (!tx.stream) {
+        const mic = localStorage.getItem(MIC_KEY) || '';
+        const opts = (id) => ({ audio: { ...(id ? { deviceId: { exact: id } } : {}), echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        // Chosen (BT) mic may be switched off - fall back to the default mic.
+        tx.stream = await navigator.mediaDevices.getUserMedia(opts(mic)).catch((err) => {
+          if (mic && (err.name === 'OverconstrainedError' || err.name === 'NotFoundError')) return navigator.mediaDevices.getUserMedia(opts(''));
+          throw err;
+        });
+      }
+    } catch (e) { pttUp(); toast('Microphone blocked: ' + (e.message || e.name)); return; }
+    if (!tx.active || !S.ws) return;   // released while the permission prompt was up
+    S.ws.send(JSON.stringify({ type: 'ptt', active: true }));
+    const step = ctx.sampleRate / 8000;
+    let acc = 0, cnt = 0, phase = 0; const pending = [];
+    tx.src = ctx.createMediaStreamSource(tx.stream);
+    tx.lpf = ctx.createBiquadFilter(); tx.lpf.type = 'lowpass'; tx.lpf.frequency.value = 3400; tx.lpf.Q.value = 0.7;
+    tx.proc = ctx.createScriptProcessor(2048, 1, 1);
+    tx.sink = ctx.createGain(); tx.sink.gain.value = 0;
+    tx.proc.onaudioprocess = (e) => {
+      const input = e.inputBuffer.getChannelData(0);
+      if (tx.active) meterFeed(input, true);
+      for (let i = 0; i < input.length; i++) {          // box-filter decimation to 8 kHz
+        acc += input[i]; cnt++;
+        if (++phase >= step) { phase -= step; pending.push(acc / cnt); acc = 0; cnt = 0; }
+      }
+      while (pending.length >= 160) {
+        const frame = new Int16Array(160);
+        for (let k = 0; k < 160; k++) { const v = Math.max(-1, Math.min(1, pending[k])); frame[k] = v < 0 ? v * 32768 : v * 32767; }
+        pending.splice(0, 160);
+        if (tx.active && S.ws && S.ws.readyState === 1) S.ws.send(frame.buffer);
+      }
+    };
+    tx.src.connect(tx.lpf); tx.lpf.connect(tx.proc); tx.proc.connect(tx.sink); tx.sink.connect(ctx.destination);
+  }
+  function pttUp() {
+    if (!tx.active) return;
+    tx.active = false;
+    tx.el?.classList.remove('tx'); tx.el = null;
+    try { tx.src?.disconnect(); tx.lpf?.disconnect(); tx.proc?.disconnect(); tx.sink?.disconnect(); } catch { /* already gone */ }
+    if (tx.proc) tx.proc.onaudioprocess = null;
+    tx.src = tx.lpf = tx.proc = tx.sink = null;
+    try { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ type: 'ptt', active: false })); } catch { /* closing */ }
+    paint();
+  }
+  function bindPtt(el) {
+    el.addEventListener('pointerdown', (e) => { e.preventDefault(); try { el.setPointerCapture(e.pointerId); } catch { /* ok */ } pttDown(el); });
+    el.addEventListener('pointerup', pttUp);
+    el.addEventListener('pointercancel', pttUp);
+    el.addEventListener('lostpointercapture', pttUp);
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  // Volume knob: swipe left = up, swipe right = down (5% per 14 px).
+  function bindKnob(el) {
+    let lastX = null;
+    el.addEventListener('pointerdown', (e) => { lastX = e.clientX; try { el.setPointerCapture(e.pointerId); } catch { /* ok */ } });
+    el.addEventListener('pointermove', (e) => {
+      if (lastX === null) return;
+      const dx = e.clientX - lastX;
+      if (Math.abs(dx) >= 14) { setVolume(S.volume + (dx < 0 ? 5 : -5)); lastX = e.clientX; }
+    });
+    const end = () => { lastX = null; };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+  }
+
+  // ---------- AllStar link control (local ASL3 node via portal) ----------
+  async function refreshStatus() {
+    try {
+      const r = await fetch(api('asl3/status'), { cache: 'no-store' });
+      S.asl = r.ok ? await r.json() : null;
+    } catch { S.asl = null; }
+    refreshHubs();
+    refreshTalker();
+    paint();
+  }
+  // A hub link is keyed: ask the portal who in the linked network is actually
+  // talking (AllStarLink keyed-nodes list), at most every 2.5 s.
+  function refreshTalker() {
+    const k = keyedLink();
+    if (!k || !NODE_RE.test(String(k.node))) { S.talker = null; return; }
+    if (S.talkerBusy || Date.now() - (S.talkerAt || 0) < 2500) return;
+    S.talkerBusy = true;
+    fetch(api('asl3/talker'), { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { S.talker = d?.keyed && d.talker && String(d.talker.node) !== String(k.node) ? d.talker : null; })
+      .catch(() => {})
+      .finally(() => { S.talkerAt = Date.now(); S.talkerBusy = false; paint(); });
+  }
+  // Hubs often don't share their link list, so pull each direct link's network from ASL stats.
+  const hubNets = new Map(); // node -> { at, nodes: [] }
+  function refreshHubs() {
+    const direct = (S.asl?.links || []).filter((l) => l.direct && NODE_RE.test(String(l.node))).map((l) => String(l.node));
+    for (const id of hubNets.keys()) if (!direct.includes(id)) hubNets.delete(id);
+    for (const id of direct) {
+      const h = hubNets.get(id);
+      if (h && (h.busy || Date.now() - h.at < 30000)) continue;
+      const entry = h || { at: 0, nodes: [] };
+      entry.busy = true; hubNets.set(id, entry);
+      fetch(api('asl3/hub?node=' + id), { cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => { if (d?.ok) entry.nodes = d.nodes.map(String); })
+        .catch(() => {})
+        .finally(() => { entry.at = Date.now(); entry.busy = false; paint(); });
+    }
+  }
+  async function loadCallsign() {
+    try {
+      const r = await fetch(api('asl3/config'), { cache: 'no-store' });
+      const d = r.ok ? await r.json() : null;
+      S.callsign = String(d?.callsign || '').toUpperCase();
+    } catch { /* fall back to DVSwitch caller ID */ }
+    paint();
+  }
+  const linkedNodes = () => (S.asl?.links || []).map((l) => String(l.node)).filter((id) => NODE_RE.test(id) && id !== String(S.asl?.node));
+  const keyedLink = () => (S.asl?.links || []).find((l) => l.keyed);
+
+  async function command(action, target) {
+    const r = await fetch(api('asl3/command'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, target }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || d.detail || 'HTTP ' + r.status);
+  }
+
+  // Drop every current link, then connect to id (one link at a time).
+  async function switchTo(id) {
+    if (S.busyNode) return;
+    ensureAudio();
+    if (!S.ws && !S.wsWanted) { S.retry = 0; dvConnect(); }
+    S.busyNode = id; paint();
+    try {
+      for (const other of linkedNodes()) if (other !== id) await command('disconnect', other);
+      await command('connect', id);
+      toast('Connecting ' + nodeInfo(id).name);
+    } catch (e) { toast('Failed: ' + e.message); }
+    S.busyNode = '';
+    setTimeout(refreshStatus, 1200);
+    refreshStatus();
+  }
+
+  async function disconnectNodes(ids) {
+    if (S.busyNode || !ids.length) return;
+    S.busyNode = ids[0]; paint();
+    try {
+      for (const id of ids) await command('disconnect', id);
+      toast('Disconnected ' + (ids.length === 1 ? nodeInfo(ids[0]).name : ids.length + ' links'));
+    } catch (e) { toast('Failed: ' + e.message); }
+    S.busyNode = '';
+    setTimeout(refreshStatus, 1000);
+    refreshStatus();
+  }
+
+  // ---------- keypad node entry ----------
+  function setEntry(v) {
+    S.entry = v;
+    clearTimeout(S.entryTimer);
+    if (v) S.entryTimer = setTimeout(() => setEntry(''), 20000);
+    paint();
+  }
+  function keyPress(k) {
+    navigator.vibrate?.(8);
+    if (S.dtmf !== null) {
+      // Second '#' right after opening DTMF entry = edit saved codes.
+      if (k === '#' && S.dtmf === '' && Date.now() - lastHash < 600) { setDtmf(null); openMacroEditor(); return; }
+      if (S.dtmf.length < 32) setDtmf(S.dtmf + k);
+      return;
+    }
+    if (/^\d$/.test(k)) { if (S.entry.length < 7) setEntry(S.entry + k); }
+    else if (k === '*') setEntry(S.entry.slice(0, -1));
+    else if (k === '#') { lastHash = Date.now(); setEntry(''); closeFav(); closeMacroList(); setDtmf(''); }
+  }
+  // ---------- saved DTMF codes (this browser) ----------
+  let lastHash = 0;
+  let draft = [];
+  function loadMacros() {
+    try {
+      const v = JSON.parse(localStorage.getItem(DTMF_KEY) || '[]');
+      return Array.isArray(v) ? v.filter((m) => m && DTMF_RE.test(m.code)).map((m) => ({ label: String(m.label || '').slice(0, 30), code: String(m.code) })) : [];
+    } catch { return []; }
+  }
+  function openMacroList() {
+    const list = loadMacros();
+    if (!list.length) { toast('No saved DTMF codes - tap # twice to add'); return; }
+    setDtmf(null); setEntry(''); closeFav();
+    const box = $('dItems');
+    box.replaceChildren();
+    for (const m of list) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'ditem';
+      const n = document.createElement('span'); n.textContent = m.label || m.code;
+      const c = document.createElement('span'); c.textContent = m.code;
+      b.append(n, c);
+      b.onclick = async () => {
+        closeMacroList();
+        try { await command('dtmf', m.code); toast('DTMF sent: ' + (m.label || m.code)); } catch (e) { toast('DTMF failed: ' + e.message); }
+        setTimeout(refreshStatus, 1500);
+      };
+      box.append(b);
+    }
+    S.dlist = true;
+    $('dlist').classList.add('open');
+    clearTimeout(S.dlistTimer); S.dlistTimer = setTimeout(closeMacroList, 20000);
+  }
+  function closeMacroList() { S.dlist = false; clearTimeout(S.dlistTimer); $('dlist').classList.remove('open'); }
+  function openMacroEditor() {
+    draft = loadMacros();
+    $('dmLabel').value = ''; $('dmCode').value = '';
+    renderDraft();
+    $('dtmfModal').classList.add('open');
+  }
+  function renderDraft() {
+    const box = $('dmList');
+    box.replaceChildren();
+    box.className = draft.length ? '' : 'dmempty';
+    if (!draft.length) { box.textContent = 'No saved codes yet.'; return; }
+    draft.forEach((m, i) => {
+      const r = document.createElement('div'); r.className = 'dmrow';
+      const t = document.createElement('span'); t.textContent = (m.label ? m.label + '  ' : '') + m.code;
+      const x = document.createElement('button'); x.type = 'button'; x.textContent = '\u2715'; x.title = 'Remove';
+      x.onclick = () => { draft.splice(i, 1); renderDraft(); };
+      r.append(t, x); box.append(r);
+    });
+  }
+  function addDraft() {
+    const code = $('dmCode').value.trim().toUpperCase();
+    if (!DTMF_RE.test(code)) { toast('DTMF: 0-9 * # A-D, up to 32'); return false; }
+    draft.push({ label: $('dmLabel').value.trim().slice(0, 30), code });
+    $('dmLabel').value = ''; $('dmCode').value = '';
+    renderDraft();
+    return true;
+  }
+  // ---------- DTMF entry ('#' opens it; links stay as they are) ----------
+  function setDtmf(v) {
+    S.dtmf = v;
+    clearTimeout(S.dtmfTimer);
+    if (v !== null) S.dtmfTimer = setTimeout(() => setDtmf(null), 30000);
+    paint();
+  }
+  async function sendDtmf() {
+    const digits = S.dtmf;
+    if (!digits) { toast('Type DTMF digits, e.g. *327339'); return; }
+    setDtmf(null);
+    try {
+      await command('dtmf', digits);
+      toast('DTMF sent: ' + digits);
+    } catch (e) { toast('DTMF failed: ' + e.message); }
+    setTimeout(refreshStatus, 1500);
+  }
+  function greenPress() {
+    if (S.dtmf !== null) { sendDtmf(); return; }
+    if (S.entry) {
+      const id = S.entry;
+      if (!NODE_RE.test(id)) { toast('Enter a 3-7 digit node'); return; }
+      setEntry('');
+      switchTo(id);
+      return;
+    }
+    if (S.favOpen && S.favorites.length) {
+      const id = S.favorites[S.favIdx];
+      closeFav();
+      switchTo(id);
+      return;
+    }
+    S.retry = 0; loadAccounts().then(dvConnect); toast('Connecting DVSwitch');
+  }
+  // Red: clears/disconnects the typed node, else drops current link(s), else disconnects DVSwitch.
+  function redPress() {
+    if (S.dlist) { closeMacroList(); return; }
+    if (S.dtmf !== null) { setDtmf(S.dtmf ? S.dtmf.slice(0, -1) : null); return; }   // backspace, then exit
+    if (S.favOpen) { closeFav(); return; }
+    if (S.entry) {
+      const id = S.entry; setEntry('');
+      if (linkedNodes().includes(id)) disconnectNodes([id]);
+      return;
+    }
+    const linked = linkedNodes();
+    if (linked.length) { disconnectNodes(linked); return; }
+    pttUp();
+    S.wsWanted = false; clearTimeout(S.retryTimer); dvClose();
+    S.dv = { registered: false, connecting: false, error: '' }; paint();
+    toast('DVSwitch disconnected');
+  }
+  // ---------- favorites popup ----------
+  function loadFavorites() {
+    try {
+      const v = JSON.parse(localStorage.getItem(FAV_KEY) || '[]');
+      S.favorites = Array.isArray(v) ? [...new Set(v.map(String).filter((id) => NODE_RE.test(id)))] : [];
+    } catch { S.favorites = []; }
+  }
+  function saveFavorites() { try { localStorage.setItem(FAV_KEY, JSON.stringify(S.favorites)); } catch { /* storage off */ } }
+  function closeFav() { S.favOpen = false; clearTimeout(S.favTimer); paint(); }
+  function cycleFav(dir) {
+    loadFavorites();
+    if (!S.favorites.length) { toast('No favorites yet - connect, then long-press the screen'); return; }
+    if (S.entry) setEntry('');
+    if (!S.favOpen) {
+      // open on the linked node if it's a favorite, else the first one
+      const at = S.favorites.indexOf(linkedNodes()[0]);
+      S.favIdx = at >= 0 ? at : 0;
+      S.favOpen = true;
+    } else {
+      S.favIdx = (S.favIdx + dir + S.favorites.length) % S.favorites.length;
+    }
+    clearTimeout(S.favTimer); S.favTimer = setTimeout(closeFav, 10000);
+    paint();
+  }
+  // Long-press screen: popup open = remove shown favorite, else save the linked node.
+  function screenLongPress() {
+    navigator.vibrate?.(25);
+    if (S.favOpen && S.favorites.length) {
+      const id = S.favorites[S.favIdx];
+      if (!confirm(`Remove ${nodeInfo(id).name} (${id}) from favorites?`)) return;
+      S.favorites = S.favorites.filter((f) => f !== id); saveFavorites();
+      if (!S.favorites.length) { closeFav(); toast('Favorite removed'); return; }
+      S.favIdx %= S.favorites.length; paint(); toast('Favorite removed');
+      return;
+    }
+    const id = linkedNodes()[0];
+    if (!id) { toast('Connect to a node first'); return; }
+    loadFavorites();
+    if (S.favorites.includes(id)) { toast(`${nodeInfo(id).name} is already a favorite`); return; }
+    S.favorites.push(id); saveFavorites();
+    toast(`\u2605 Saved ${nodeInfo(id).name} (${id})`);
+  }
+  function bindLongPress(el, fn) {
+    let timer = 0, x = 0, y = 0;
+    el.addEventListener('pointerdown', (e) => { x = e.clientX; y = e.clientY; clearTimeout(timer); timer = setTimeout(fn, 650); });
+    el.addEventListener('pointermove', (e) => { if (Math.abs(e.clientX - x) > 10 || Math.abs(e.clientY - y) > 10) clearTimeout(timer); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, () => clearTimeout(timer));
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  function buildKeypad() {
+    const radio = document.querySelector('.radio');
+    const cols = [29.5, 45.5, 61, 76], rows = [65, 72.6, 80];
+    const layout = [['1', '2', '3', '*'], ['4', '5', '6', '0'], ['7', '8', '9', '#']];
+    layout.forEach((row, r) => row.forEach((k, c) => {
+      const el = document.createElement('div');
+      el.className = 'hot key';
+      el.style.cssText = `left:${cols[c] - 7.5}%;top:${rows[r] - 3.2}%;width:15%;height:6.4%`;
+      el.title = k === '*' ? 'Backspace / *' : k === '#' ? 'DTMF (tap), saved DTMF (hold), edit saved (tap twice)' : k;
+      if (k === '#') {
+        // Hold '#' = saved DTMF list; the click that follows a hold is swallowed.
+        let t = 0;
+        el.style.touchAction = 'none';
+        el.addEventListener('pointerdown', () => { el.held = false; clearTimeout(t); t = setTimeout(() => { el.held = true; navigator.vibrate?.(25); openMacroList(); }, 650); });
+        for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, () => clearTimeout(t));
+        el.addEventListener('contextmenu', (e) => e.preventDefault());
+      }
+      el.addEventListener('click', () => { if (el.held) { el.held = false; return; } keyPress(k); });
+      radio.append(el);
+    }));
+  }
+
+  // ---------- UI ----------
+  function paint() {
+    const a = account();
+    const dot = $('dvDot');
+    dot.className = 'dot ' + (S.dv.registered ? 'on' : S.dv.connecting ? 'wait' : S.dv.error ? 'err' : '');
+    $('muteBtn').textContent = S.muted ? 'Audio: Off' : 'Audio';
+    $('plate').textContent = (a?.callerId || S.callsign || 'OmniLink').toUpperCase();
+
+    // Top: DVSwitch channel
+    $('dvName').textContent = a ? (a.channelName || 'DVSwitch') : 'DVSwitch';
+    $('dvSub').textContent = !a ? 'No saved login'
+      : S.dv.registered ? `Connected - node ${a.node}`
+      : S.dv.connecting ? 'Connecting...'
+      : (S.dv.error || 'Disconnected');
+
+    // Bottom: currently keyed node (falls back to the linked node)
+    const linked = linkedNodes();
+    const keyed = keyedLink();
+    if (tx.active) {
+      $('keyName').textContent = S.callsign || a?.callerId || 'Transmitting';
+      $('keySub').textContent = 'TX';
+    } else if (S.dtmf !== null) {
+      $('keyName').textContent = 'DTMF ' + S.dtmf + '_';
+      $('keySub').textContent = 'Green = send  Red = \u232b / exit';
+    } else if (S.entry) {
+      $('keyName').textContent = 'Node ' + S.entry + '_';
+      $('keySub').textContent = NODE_RE.test(S.entry) ? nodeInfo(S.entry).name : 'Green = connect  Red = clear';
+    } else if (keyed && !NODE_RE.test(String(keyed.node))) {
+      // IAX/DVSwitch phone connection: app_rpt lists it by caller ID (callsign).
+      const call = String(keyed.node).toUpperCase();
+      $('keyName').textContent = call;
+      $('keySub').textContent = 'DVSwitch';
+    } else if (keyed && S.talker) {
+      // Someone further out in the network is talking through the keyed hub.
+      const t = S.talker;
+      $('keyName').textContent = t.callsign || 'Node ' + t.node;
+      $('keySub').textContent = `${t.node}  ${t.location || t.description || ''}  via ${keyed.node}`.replace(/\s+/g, ' ').trim();
+    } else if (keyed) {
+      const info = nodeInfo(keyed.node);
+      $('keyName').textContent = keyed.callsign || info.name;
+      $('keySub').textContent = `${keyed.node}  ${keyed.description || info.name}`.trim();
+    } else if (linked.length) {
+      const info = nodeInfo(linked[0]);
+      $('keyName').textContent = info.name;
+      $('keySub').textContent = 'Linked ' + linked[0] + (linked.length > 1 ? ` (+${linked.length - 1})` : '');
+    } else {
+      $('keyName').textContent = S.asl?.online === false ? 'Node offline' : 'Not linked';
+      $('keySub').textContent = S.asl?.node ? 'Node ' + S.asl.node + ' - type a node' : 'Type a node, press green';
+    }
+    $('keySub').className = 's2' + (tx.active ? ' tx' : '');
+    $('keyName').className = 'l2' + (S.entry || S.dtmf !== null ? ' entry' : '');
+
+    const audioOk = S.audio && S.audio.state === 'running';
+    const hint = $('hint');
+    hint.textContent = Date.now() - S.volShownAt < 1500 ? `VOL ${S.volume}`
+      : audioOk ? (S.accounts.length > 1 ? `Acct ${(S.acctIdx % S.accounts.length) + 1}/${S.accounts.length}` : '') : 'Tap to listen';
+    hint.className = audioOk || Date.now() - S.volShownAt < 1500 ? '' : 'tap';
+
+    // Local links (incl. IAX/DVSwitch users) + every node on directly linked hubs.
+    const all = new Set((S.asl?.links || []).map((l) => String(l.node)).filter(Boolean));
+    for (const h of hubNets.values()) for (const id of h.nodes) all.add(id);
+    all.delete(String(S.asl?.node || ''));
+    $('online').textContent = S.asl ? `${all.size} online` : '';
+
+    $('fav').classList.toggle('open', S.favOpen && S.favorites.length > 0);
+    if (S.favOpen && S.favorites.length) {
+      const id = S.favorites[S.favIdx];
+      const info = nodeInfo(id);
+      $('favPos').textContent = `${S.favIdx + 1}/${S.favorites.length}` + (linked.includes(id) ? '  LINKED' : '');
+      $('favName').textContent = info.name;
+      $('favSub').textContent = id + (info.loc ? '  ' + info.loc : '');
+    }
+  }
+
+  function cycleAccount(dir) {
+    if (S.accounts.length < 2) { toast(S.accounts.length ? 'Only one DVSwitch login' : 'No DVSwitch login'); return; }
+    S.acctIdx = (S.acctIdx + dir + S.accounts.length) % S.accounts.length;
+    localStorage.setItem(ACCT_IDX_KEY, String(S.acctIdx));
+    S.retry = 0; dvConnect();
+    toast('DVSwitch: ' + (account().channelName || account().host));
+  }
+
+  // RX indicator
+  setInterval(() => $('rx').classList.toggle('on', Date.now() - S.lastRx < 400), 150);
+
+  // Touch pointerdown is not a user activation; these are.
+  for (const ev of ['pointerup', 'touchend', 'click', 'keydown']) document.addEventListener(ev, ensureAudio, { passive: true });
+  $('muteBtn').onclick = () => { S.muted = !S.muted; localStorage.setItem(MUTE_KEY, S.muted ? '1' : '0'); applyVolume(); paint(); };
+  $('setBtn').onclick = () => openSettings();
+  $('btnGreen').onclick = () => { if (greenHeld) { greenHeld = false; return; } greenPress(); };
+  // Hold green = Settings.
+  let greenHeld = false;
+  (() => {
+    const el = $('btnGreen'); let t = 0;
+    el.style.touchAction = 'none';
+    el.addEventListener('pointerdown', () => { greenHeld = false; clearTimeout(t); t = setTimeout(() => { greenHeld = true; navigator.vibrate?.(25); openSettings(); }, 650); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, () => clearTimeout(t));
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  })();
+
+  // ---------- settings: Bluetooth PTT mic, server, accounts ----------
+  const BLE_SERVICES = ['00001100-d102-11e1-9b23-00025b00a5a5', '0000ff00-0000-1000-8000-00805f9b34fb', '6e400001-b5a3-f393-e0a9-e50e24dcca9e',
+    '0000ffe0-0000-1000-8000-00805f9b34fb', '0000fff0-0000-1000-8000-00805f9b34fb', '0000fee7-0000-1000-8000-00805f9b34fb', 'battery_service'];
+  const PRESETS = {
+    'vol-up': { type: 'key', codes: ['AudioVolumeUp', 'VolumeUp'], label: 'Volume Up' },
+    'vol-down': { type: 'key', codes: ['AudioVolumeDown', 'VolumeDown'], label: 'Volume Down' },
+    media: { type: 'media', action: 'playpause', label: 'Media play/pause (toggle)' },
+  };
+  // Mic buttons that can be mapped, and what each does (same as the on-screen radio keys).
+  const ACTIONS = [['ptt', 'PTT (hold)'], ['up', 'Up \u2013 prev account'], ['down', 'Down \u2013 next account'], ['left', 'Left \u2013 prev favorite'],
+    ['right', 'Right \u2013 next favorite'], ['green', 'Green \u2013 connect / send'], ['red', 'Red \u2013 disconnect / back']];
+  const ACTION_FN = { up: () => cycleAccount(-1), down: () => cycleAccount(1), left: () => cycleFav(-1), right: () => cycleFav(1), green: () => greenPress(), red: () => redPress() };
+  const MAP_KEY = 'omnilink.htMonitor.btMap';
+  const MEDIA_ACTIONS = ['play', 'pause', 'stop', 'nexttrack', 'previoustrack', 'seekforward', 'seekbackward'];
+  const bt = { device: null, name: '', notify: 0, learning: null, map: {}, srvTimer: 0 };
+  let routeBusy = false;
+  try {
+    bt.map = JSON.parse(localStorage.getItem(MAP_KEY) || 'null') || {};
+    const old = JSON.parse(localStorage.getItem(BT_KEY) || 'null');   // earlier single PTT binding
+    if (!bt.map.ptt && old && old.type) bt.map.ptt = old.type === 'media' ? PRESETS.media : old;
+  } catch { bt.map = {}; }
+  const typing = (e) => e.target.closest?.('input, textarea, select');
+  const sameSignal = (a, b) => a && b && a.type === b.type && (a.type === 'key' ? a.codes.some((c) => b.codes.includes(c))
+    : a.type === 'media' ? a.action === b.action : a.uuid === b.uuid && a.hex === b.hex);
+
+  function assign(action, binding) {
+    for (const k of Object.keys(bt.map)) if (k !== action && sameSignal(bt.map[k], binding)) delete bt.map[k];   // one button, one job
+    if (binding) bt.map[action] = binding; else delete bt.map[action];
+    bt.learning = null;
+    try { localStorage.setItem(MAP_KEY, JSON.stringify(bt.map)); localStorage.removeItem(BT_KEY); } catch { /* storage off */ }
+    armMedia(); paintBt();
+    const name = (ACTIONS.find(([a]) => a === action) || [, action])[1];
+    toast(binding ? `${name}: ${binding.label}` : `${name}: cleared`);
+    if (action === 'ptt' && binding) setTimeout(() => routeToBtMic(), 1200);
+  }
+  function press(action) { if (action === 'ptt') pttDown($('ptt')); else ACTION_FN[action]?.(); }
+  function release(action) { if (action === 'ptt') pttUp(); }
+
+  // Point the PTT mic (and speaker, where the browser allows) at the Bluetooth mic.
+  async function routeToBtMic(quiet = false) {
+    if (!navigator.mediaDevices?.enumerateDevices) return false;
+    let list = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+    if (!quiet && !list.some((d) => d.kind === 'audioinput' && d.label)) {
+      // Device names stay hidden until the page has mic permission once.
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+        s.getTracks().forEach((t) => t.stop());
+        list = await navigator.mediaDevices.enumerateDevices();
+      } catch { return false; }
+    }
+    const hints = ['bhm-88', 'bhm 88', 'bhm88', bt.name, 'bhm', 'btech', 'bluetooth', 'hands-free', 'handsfree', 'headset', 'hfp', 'speaker mic', 'airpods']
+      .filter(Boolean).map((h) => h.toLowerCase());
+    const pick = (kind) => list
+      .filter((d) => d.kind === kind && d.deviceId && !['default', 'communications'].includes(d.deviceId))
+      .map((d) => ({ d, rank: hints.findIndex((h) => (d.label || '').toLowerCase().includes(h)) }))
+      .filter((x) => x.rank >= 0).sort((a, b) => a.rank - b.rank)[0]?.d;
+    const mic = pick('audioinput');
+    const spk = 'setSinkId' in HTMLMediaElement.prototype ? pick('audiooutput') : null;
+    if (mic && localStorage.getItem(MIC_KEY) !== mic.deviceId) {
+      localStorage.setItem(MIC_KEY, mic.deviceId);
+      if (tx.stream && !tx.active) { tx.stream.getTracks().forEach((t) => t.stop()); tx.stream = null; }
+    }
+    if (spk) { localStorage.setItem(SPK_KEY, spk.deviceId); applySink(); }
+    if (mic && !quiet && !tx.active) {
+      // Opening the BT mic makes the phone/PC bring up the Bluetooth audio (hands-free) link now,
+      // and keeps it ready so the first PTT press is instant.
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ audio: { deviceId: { exact: mic.deviceId }, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+        if (tx.stream && tx.stream !== s) tx.stream.getTracks().forEach((t) => t.stop());
+        tx.stream = s;
+      } catch { /* PTT will open it on demand */ }
+    }
+    if ($('setModal').classList.contains('open')) fillDevices();
+    if (!quiet) toast(mic ? `Mic \u2192 ${mic.label}${spk ? ' \u00b7 Speaker \u2192 ' + spk.label : ''}` : 'BT mic audio not found - pair it in Bluetooth settings, then pick it under Microphone');
+    return Boolean(mic);
+  }
+  // BT mic switched on later: re-route quietly while a PTT button is assigned.
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => { if (bt.map.ptt) routeToBtMic(true); });
+  const keyAction = (e) => Object.keys(bt.map).find((a) => { const b = bt.map[a]; return b.type === 'key' && (b.codes.includes(e.code) || b.codes.includes(e.key)); });
+  document.addEventListener('keydown', (e) => {
+    if (typing(e)) return;
+    if (bt.learning) { e.preventDefault(); e.stopImmediatePropagation(); assign(bt.learning, { type: 'key', codes: [e.code, e.key].filter(Boolean), label: 'Key ' + (e.key || e.code) }); return; }
+    const a = keyAction(e);
+    if (a) { e.preventDefault(); e.stopImmediatePropagation(); if (!e.repeat) press(a); }
+  }, true);
+  document.addEventListener('keyup', (e) => { if (typing(e)) return; const a = keyAction(e); if (a) { e.preventDefault(); e.stopImmediatePropagation(); release(a); } }, true);
+
+  // BT headset buttons often arrive as media actions (play/pause, next, previous...).
+  function armMedia() {
+    if (!('mediaSession' in navigator)) return;
+    const used = new Set(Object.values(bt.map).filter((b) => b.type === 'media').map((b) => b.action));
+    for (const a of MEDIA_ACTIONS) {
+      const on = Boolean(bt.learning) || used.has(a) || (used.has('playpause') && (a === 'play' || a === 'pause'));
+      try { navigator.mediaSession.setActionHandler(a, on ? () => mediaPress(a) : null); } catch { /* unsupported action */ }
+    }
+  }
+  function mediaPress(a) {
+    const pp = a === 'play' || a === 'pause';
+    if (bt.learning) {
+      const toggle = bt.learning === 'ptt' && pp;
+      assign(bt.learning, toggle ? PRESETS.media : { type: 'media', action: a, label: 'Media ' + a });
+      return;
+    }
+    const act = Object.keys(bt.map).find((k) => { const b = bt.map[k]; return b.type === 'media' && (b.action === a || (b.action === 'playpause' && pp)); });
+    if (!act) return;
+    if (act === 'ptt') { if (tx.active) pttUp(); else pttDown($('ptt')); }   // media gives no release: toggle
+    else press(act);
+  }
+
+  async function btConnect() {
+    if (!navigator.bluetooth) { toast('No Web Bluetooth here (iPhone/Safari) - use Volume or Media button'); return; }
+    try {
+      const device = await navigator.bluetooth.requestDevice({ acceptAllDevices: true, optionalServices: BLE_SERVICES });
+      bt.device = device; bt.name = device.name || 'BLE device'; bt.notify = 0;
+      device.addEventListener('gattserverdisconnected', () => { bt.device = null; if (bt.map.ptt?.type === 'ble') pttUp(); paintBt(); });
+      const server = await device.gatt.connect();
+      for (const s of await server.getPrimaryServices().catch(() => [])) {
+        for (const c of await s.getCharacteristics().catch(() => [])) {
+          if (!c.properties.notify && !c.properties.indicate) continue;
+          try {
+            await c.startNotifications();
+            c.addEventListener('characteristicvaluechanged', (ev) => bleValue(c.uuid, ev.target.value));
+            bt.notify += 1;
+          } catch { /* not readable */ }
+        }
+      }
+      paintBt();
+      toast(bt.notify ? 'Connected ' + bt.name + ' - now Assign the mic buttons' : 'Connected, but it sends no button data over BLE');
+      if (!routeBusy) setTimeout(() => routeToBtMic(), 1500);
+    } catch (e) {
+      if (e.name !== 'NotFoundError') toast('Bluetooth: ' + e.message);
+    }
+  }
+  function bleValue(uuid, dv) {
+    const h = Array.from(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    if (bt.learning) { assign(bt.learning, { type: 'ble', uuid, hex: h, label: `${bt.name} BLE ${h}` }); return; }
+    for (const [a, b] of Object.entries(bt.map)) {
+      if (b.type === 'ble' && b.uuid === uuid && b.hex === h) press(a);   // learned "pressed" value
+    }
+    const p = bt.map.ptt;
+    if (p && p.type === 'ble' && p.uuid === uuid && p.hex !== h) pttUp();   // anything else on the PTT channel unkeys
+  }
+
+  async function fillDevices() {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    const list = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+    const fill = (sel, kind, key, def) => {
+      const cur = localStorage.getItem(key) || '';
+      sel.replaceChildren(new Option(def, ''));
+      list.filter((d) => d.kind === kind && d.deviceId && d.deviceId !== 'default').forEach((d, i) => sel.add(new Option(d.label || `${kind === 'audioinput' ? 'Mic' : 'Speaker'} ${i + 1}`, d.deviceId)));
+      sel.value = [...sel.options].some((o) => o.value === cur) ? cur : '';
+    };
+    fill($('micSel'), 'audioinput', MIC_KEY, 'Default microphone');
+    const sinkOk = 'setSinkId' in HTMLMediaElement.prototype;
+    $('spkSel').hidden = $('spkLbl').hidden = !sinkOk;
+    if (sinkOk) fill($('spkSel'), 'audiooutput', SPK_KEY, 'Default speaker');
+  }
+  function applySink() {
+    const id = localStorage.getItem(SPK_KEY) || '';
+    if (S.audioEl && typeof S.audioEl.setSinkId === 'function') S.audioEl.setSinkId(id).catch(() => {});
+  }
+  function paintBt() {
+    $('btStatus').textContent = bt.device ? `BLE: ${bt.name} connected (${bt.notify} data channel${bt.notify === 1 ? '' : 's'})` : 'BLE: not connected';
+    const box = $('btMap');
+    box.replaceChildren();
+    for (const [a, label] of ACTIONS) {
+      const r = document.createElement('div'); r.className = 'acrow';
+      const d = document.createElement('div');
+      const b = document.createElement('b'); b.textContent = label;
+      const sm = document.createElement('small');
+      sm.textContent = bt.learning === a ? 'Press that button on the mic now...' : (bt.map[a]?.label || 'not set');
+      d.append(b, sm);
+      const learn = document.createElement('button'); learn.type = 'button';
+      learn.className = bt.learning === a ? 'use' : ''; learn.textContent = bt.learning === a ? 'Cancel' : 'Assign';
+      learn.onclick = () => { bt.learning = bt.learning === a ? null : a; armMedia(); paintBt(); };
+      const clr = document.createElement('button'); clr.type = 'button'; clr.textContent = '\u2715'; clr.title = 'Clear';
+      clr.onclick = () => assign(a, null);
+      r.append(d, learn, clr); box.append(r);
+    }
+    const p = bt.map.ptt;
+    for (const el of document.querySelectorAll('[data-preset]')) {
+      el.classList.toggle('on', Boolean(p && p.label === PRESETS[el.dataset.preset].label));
+    }
+  }
+
+  async function refreshSrv() {
+    try {
+      const [s, p] = await Promise.all([
+        fetch(api('system/stats'), { cache: 'no-store' }).then((r) => r.json()),
+        fetch(api('system/power'), { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
+      ]);
+      $('srvCpu').textContent = s.cpuPercent == null ? '\u2013' : s.cpuPercent + '%';
+      const c = s.temperatureC;
+      $('srvTemp').textContent = c == null ? '\u2013' : `${Math.round(c)}\u00b0C / ${Math.round(c * 9 / 5 + 32)}\u00b0F`;
+      $('srvThr').textContent = s.throttled == null ? '\u2013' : (s.throttled ? 'YES' : 'No');
+      $('srvPwr').textContent = p.available ? (p.undervoltage ? 'LOW' : 'OK') : '\u2013';
+    } catch { $('srvCpu').textContent = 'offline'; }
+  }
+
+  function paintAccts() {
+    const box = $('acctList');
+    box.replaceChildren();
+    const cur = account();
+    for (const a of S.raw) {
+      if (!a || !a.host) continue;
+      const r = document.createElement('div'); r.className = 'acrow';
+      const d = document.createElement('div');
+      const b = document.createElement('b'); b.textContent = (a.channelName || a.username) + (a === cur ? '  \u25cf' : '');
+      const sm = document.createElement('small'); sm.textContent = `${a.callerId || ''} ${a.username} @ ${a.host}:${a.port || 4569}  node ${a.node}${a.enabled ? '' : '  (off)'}`.trim();
+      d.append(b, sm);
+      const use = document.createElement('button'); use.type = 'button'; use.className = 'use'; use.textContent = 'Use';
+      use.onclick = () => {
+        const k = S.accounts.indexOf(a);
+        if (k < 0) { toast('That account is turned off'); return; }
+        S.acctIdx = k; localStorage.setItem(ACCT_IDX_KEY, String(k)); S.retry = 0; dvConnect(); paintAccts();
+        toast('DVSwitch: ' + (a.channelName || a.username));
+      };
+      const ed = document.createElement('button'); ed.type = 'button'; ed.textContent = 'Edit';
+      ed.onclick = () => { closeSettings(); openCreds(a); };
+      r.append(d, use, ed); box.append(r);
+    }
+    if (!box.children.length) box.textContent = 'No accounts yet.';
+  }
+
+  const VIEWS = { menu: 'Settings', bt: 'Bluetooth PTT mic', srv: 'Server status', acct: 'Accounts' };
+  function showView(v) {
+    for (const k of Object.keys(VIEWS)) $('view-' + k).classList.toggle('on', k === v);
+    $('setTitle').textContent = VIEWS[v];
+    $('setBack').style.visibility = v === 'menu' ? 'hidden' : 'visible';
+    clearInterval(bt.srvTimer);
+    if (v !== 'bt') { bt.learning = null; armMedia(); }
+    if (v === 'bt') { paintBt(); fillDevices(); }
+    if (v === 'srv') { refreshSrv(); bt.srvTimer = setInterval(refreshSrv, 2000); }
+    if (v === 'acct') loadAccounts().then(paintAccts);
+  }
+  function openSettings() { setEntry(''); setDtmf(null); closeFav(); closeMacroList(); showView('menu'); $('setModal').classList.add('open'); }
+  function closeSettings() { clearInterval(bt.srvTimer); bt.learning = null; armMedia(); $('setModal').classList.remove('open'); }
+
+  for (const el of document.querySelectorAll('#view-menu [data-view]')) el.onclick = () => showView(el.dataset.view);
+  $('setBack').onclick = () => showView('menu');
+  $('setClose').onclick = closeSettings;
+  $('setForm').addEventListener('submit', (e) => e.preventDefault());
+  $('setModal').addEventListener('click', (e) => { if (e.target === $('setModal')) closeSettings(); });
+  $('btConnect').onclick = btConnect;    // must stay a direct click handler (Web Bluetooth gesture rule)
+  $('btClear').onclick = () => { if (confirm('Clear all mic button assignments?')) { for (const [a] of ACTIONS) delete bt.map[a]; assign('ptt', null); } };
+  $('btRoute').onclick = async () => {
+    ensureAudio();
+    // Connect the mic's BLE side first (device chooser) when it isn't yet; must start inside this tap.
+    if (navigator.bluetooth && !bt.device) { routeBusy = true; await btConnect(); routeBusy = false; }
+    await routeToBtMic();
+  };
+  if (bt.map.ptt) routeToBtMic(true);
+  for (const el of document.querySelectorAll('[data-preset]')) el.onclick = () => assign('ptt', PRESETS[el.dataset.preset]);
+  $('micSel').onchange = () => {
+    localStorage.setItem(MIC_KEY, $('micSel').value);
+    if (tx.stream) { tx.stream.getTracks().forEach((t) => t.stop()); tx.stream = null; }   // next PTT opens the new mic
+  };
+  $('spkSel').onchange = () => { localStorage.setItem(SPK_KEY, $('spkSel').value); applySink(); };
+  $('srvReboot').onclick = async () => {
+    if (!confirm('Reboot the OmniLink Pi now? Links and audio drop for about a minute.')) return;
+    try {
+      const r = await fetch(api('power'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'reboot' }) });
+      const d = await r.json().catch(() => ({}));
+      toast(r.ok ? 'Rebooting server...' : 'Reboot failed: ' + (d.error || r.status));
+      if (r.ok) closeSettings();
+    } catch (e) { toast('Reboot failed: ' + e.message); }
+  };
+  $('acctAdd').onclick = () => { closeSettings(); openCreds(null); };
+  armMedia();
+  $('btnRed').onclick = () => { if (redHeld) { redHeld = false; return; } redPress(); };
+  // Hold red = back to the mobile dashboard.
+  let redHeld = false;
+  (() => {
+    const el = $('btnRed'); let t = 0;
+    el.style.touchAction = 'none';
+    el.addEventListener('pointerdown', () => { redHeld = false; clearTimeout(t); t = setTimeout(() => { redHeld = true; navigator.vibrate?.(25); pttUp(); location.href = '/m.omnilink/'; }, 650); });
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, () => clearTimeout(t));
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  })();
+  buildKeypad();
+  document.addEventListener('keydown', (e) => {
+    if (e.target.closest?.('input, textarea')) return;
+    if (/^[\d*#]$/.test(e.key)) keyPress(e.key);
+    else if (e.key === 'Backspace') { if (S.dtmf !== null) redPress(); else keyPress('*'); }
+    else if (e.key === 'Enter') greenPress();
+    else if (e.key === 'Escape') { setEntry(''); closeFav(); setDtmf(null); closeMacroList(); }
+    else if (e.key === 'ArrowLeft') cycleFav(-1);
+    else if (e.key === 'ArrowRight') cycleFav(1);
+  });
+  $('btnLeft').onclick = () => cycleFav(-1);
+  $('btnRight').onclick = () => cycleFav(1);
+  $('btnUp').onclick = () => cycleAccount(-1);
+  $('btnDown').onclick = () => cycleAccount(1);
+  bindLongPress(document.querySelector('.screen'), screenLongPress);
+  bindLongPress($('plate'), openCreds);
+  $('credForm').addEventListener('submit', saveCreds);
+  $('cfCancel').onclick = closeCreds;
+  $('dmAdd').onclick = addDraft;
+  $('dmCancel').onclick = () => $('dtmfModal').classList.remove('open');
+  $('dtmfForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    if ($('dmCode').value.trim() && !addDraft()) return;   // typed but not added yet: add it
+    try { localStorage.setItem(DTMF_KEY, JSON.stringify(draft)); } catch { toast('Could not save'); return; }
+    $('dtmfModal').classList.remove('open');
+    toast(`Saved ${draft.length} DTMF code${draft.length === 1 ? '' : 's'}`);
+  });
+  $('cfNew').onclick = (e) => { if ($('credForm').reportValidity()) saveCreds(e, true); };
+  $('credModal').addEventListener('click', (e) => { if (e.target === $('credModal')) closeCreds(); });
+  window.addEventListener('storage', (e) => { if (e.key === FAV_KEY) { loadFavorites(); paint(); } });
+  bindKnob($('knob'));
+  bindPtt($('ptt'));
+  bindPtt($('sidePtt'));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pttUp(); });
+  window.addEventListener('blur', pttUp);
+  window.addEventListener('pagehide', () => { pttUp(); S.wsWanted = false; dvClose(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) { S.retry = 0; dvConnect(); } });
+
+  loadFavorites();
+  paint();
+  loadNames().then(paint);
+  loadCallsign();
+  loadAccounts().then(dvConnect);
+  refreshStatus();
+  setInterval(() => { if (!document.hidden) refreshStatus(); }, 1500);
+})();
+</script>
+</body>
+</html>

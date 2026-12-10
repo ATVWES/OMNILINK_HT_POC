@@ -1,0 +1,836 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>OmniLink HT</title>
+<style>
+  :root { --bg: #050505; --navy: #0e141c; --panel: #16202b; --steel: #2b3743; --line: #34424f; --amber: #ffb347; --cyan: #4fd8e8;
+          --lcd: #e6d200; --red: #ff5a3a; --green: #3ad35a; --text: #e6edf3; --dim: #8a9baa; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+               font-family: system-ui, -apple-system, Roboto, sans-serif; -webkit-user-select: none; user-select: none; }
+
+  @font-face { font-family: 'BlackOps'; src: url('fonts/BlackOpsOne-Regular.ttf') format('truetype'); }
+
+  /* ---------- radio screen ---------- */
+  .screen { position: fixed; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; padding: 4vmin 5vmin;
+            background: radial-gradient(ellipse at 50% 0%, #101c29 0%, #070b10 75%); border: 1px solid #1c2a38; border-radius: 3vmin; }
+  .call { font-family: 'BlackOps', Impact, sans-serif; font-size: calc(9vmin + 5pt); line-height: 1.05; color: #3fb6ff; letter-spacing: .04em;
+          text-shadow: 0 0 6px #1e90ff, 0 0 14px rgba(30, 144, 255, .65); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status { display: flex; align-items: center; margin-top: .6vmin; font-size: calc(4.6vmin + 5pt); color: var(--amber); white-space: nowrap; overflow: hidden; }
+  .status span { overflow: hidden; text-overflow: ellipsis; }
+  .status.ok { color: var(--green); } .status.err { color: #ff7a5a; }
+  .status svg { flex: none; width: 1em; height: 1em; margin-left: .35em; fill: var(--amber); }
+
+  .meter { margin-top: 2.4vmin; }
+  .track { position: relative; height: 2.2vmin; min-height: 5px; border-radius: 2vmin; background: #1b2530; border: 1px solid #2c3a48; }
+  .track i { position: absolute; top: 15%; bottom: 15%; width: 1px; background: #3b4b5b; }
+  .scale { position: relative; height: calc(2.4vmin + 6pt); font-size: calc(2vmin + 4pt); color: #8fa0b0; }
+  .scale span { position: absolute; top: .2em; -webkit-transform: translateX(-50%); transform: translateX(-50%); }
+  .scale span.first { -webkit-transform: none; transform: none; } .scale span.last { -webkit-transform: translateX(-100%); transform: translateX(-100%); }
+  .leds { display: flex; height: 2.4vmin; min-height: 5px; }
+  .leds b { flex: 1; margin-right: 2px; border-radius: 1px; background: #12301a; }
+  .leds b.a { background: #3a2a0c; } .leds b.r { background: #3a1212; }
+  .leds b.on { background: var(--green); box-shadow: 0 0 4px var(--green); }
+  .leds b.a.on { background: #ffb020; box-shadow: 0 0 4px #ffb020; }
+  .leds b.r.on { background: #ff3b30; box-shadow: 0 0 4px #ff3b30; }
+  .cap { display: flex; align-items: center; margin-top: 1vmin; font-size: calc(1.8vmin + 4pt); color: #8fa0b0; letter-spacing: .08em; white-space: nowrap; }
+  .cap:before, .cap:after { content: ''; flex: 1; height: 1.6vmin; min-height: 4px; margin: 0 1.6vmin;
+                            background: repeating-linear-gradient(90deg, #2c3a48 0, #2c3a48 1px, transparent 1px, transparent 3px); }
+
+  .linkline { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; min-height: 1.4em; text-align: center;
+              font-family: 'Droid Sans Mono', 'Roboto Mono', monospace; font-size: calc(7vmin + 5pt); letter-spacing: .06em;
+              color: #7fe7ff; text-shadow: 0 0 8px #29c6ff; white-space: nowrap; overflow: hidden; }
+  .linkline.linked { color: #6dff9b; text-shadow: 0 0 8px #27e070; }
+  .linkline.rx { color: #b8ffcf; text-shadow: 0 0 12px #27e070; }
+  .linkline.tx { color: #ff6b5a; text-shadow: 0 0 10px #ff3b30; }
+  .linkline.scroll { justify-content: flex-start; }
+  .linkline.scroll span { display: inline-block; padding-left: 100%; -webkit-animation: marquee 12s linear infinite; animation: marquee 12s linear infinite; }
+  @-webkit-keyframes marquee { from { -webkit-transform: translateX(0); } to { -webkit-transform: translateX(-100%); } }
+  @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+
+  .chips { display: flex; overflow-x: auto; overflow-y: hidden; padding: 1vmin .5vmin; -webkit-overflow-scrolling: touch; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip { flex: none; display: flex; align-items: center; margin-right: 2.2vmin; padding: 1.6vmin 2.8vmin; border-radius: 1.6vmin;
+          border: 1px solid #3a4b5c; background: #141d27; color: var(--text); font-size: calc(4vmin + 5pt); font-weight: 700; white-space: nowrap; }
+  .chip .st { color: #ffb020; margin-right: .4em; }
+  .chip small { margin-left: .5em; font-size: .62em; font-weight: 400; color: #9fb0c0; letter-spacing: .06em; }
+  .chip.on { border-color: #2fd26a; background: #10261a; }
+  .chip.add { color: var(--cyan); border-style: dashed; }
+  .chip.sel { border-color: var(--cyan); box-shadow: 0 0 0 1px var(--cyan), 0 0 10px rgba(79, 216, 232, .55); }
+
+  .bottom { display: flex; justify-content: center; align-items: center; margin-top: 2vmin; min-height: 13vmin; }
+  .conn { display: flex; align-items: center; padding: 1.6vmin 4.5vmin; border-radius: 1.6vmin; border: 1.5px solid #2fd26a; background: #0f2a18;
+          color: #eafff0; font-size: calc(3.8vmin + 5pt); font-weight: 800; letter-spacing: .06em; box-shadow: 0 0 10px rgba(47, 210, 106, .35); cursor: pointer; }
+  .conn i { width: 2.4vmin; height: 2.4vmin; min-width: 7px; min-height: 7px; margin-right: 1.6vmin; border-radius: 50%; background: #2fd26a; box-shadow: 0 0 6px #2fd26a; }
+  .conn.busy { border-color: #ffb020; background: #2a210c; box-shadow: 0 0 10px rgba(255, 176, 32, .35); } .conn.busy i { background: #ffb020; box-shadow: 0 0 6px #ffb020; }
+  .conn.live { border-color: #ff5a3a; background: #2a1210; box-shadow: 0 0 10px rgba(255, 90, 58, .35); } .conn.live i { background: #ff5a3a; box-shadow: 0 0 6px #ff5a3a; }
+  .conn.sel { outline: 2px solid var(--cyan); outline-offset: 2px; }
+  .gear.sel { box-shadow: 0 0 0 2px var(--cyan), 0 0 10px rgba(79, 216, 232, .55); }
+  /* Tiny PoC radio screens (e.g. 160x128): compact the meter so the link line keeps its room. */
+  @media (max-height: 260px) {
+    .meter { margin-top: 1vmin; }
+    .scale, .cap { display: none; }
+    .track { height: 1.4vmin; margin-bottom: 1vmin; }
+    .bottom { min-height: 0; margin-top: 1vmin; }
+  }
+
+  /* ---------- settings button (lower right) ---------- */
+  .gear { position: fixed; right: 3vmin; bottom: 3vmin; bottom: calc(3vmin + env(safe-area-inset-bottom)); z-index: 5; width: 13vmin; height: 13vmin; min-width: 30px; min-height: 30px;
+          max-width: 72px; max-height: 72px; border-radius: 50%; border: 1.5px solid var(--cyan); background: var(--panel); color: var(--amber);
+          display: flex; align-items: center; justify-content: center; padding: 0; opacity: .9; cursor: pointer; }
+  .gear svg { width: 58%; height: 58%; fill: currentColor; }
+  .gear:active { background: var(--steel); }
+
+  /* ---------- floating PTT ---------- */
+  .fptt { position: fixed; z-index: 4; display: none; align-items: center; justify-content: center; transform: translate(-50%, -50%);
+          border-radius: 50%; border: 2px solid #5a2c05; touch-action: none; font-weight: 800; letter-spacing: 1px; color: #2a1300;
+          background: radial-gradient(circle at 35% 30%, #ffa449, #e47a17 55%, #c9640c); box-shadow: 0 4px 14px rgba(0, 0, 0, .8), inset 0 2px 0 #ffd6a8; }
+  .fptt.on { display: flex; }
+  .fptt.s { width: 24vmin; height: 24vmin; font-size: 5vmin; }
+  .fptt.m { width: 32vmin; height: 32vmin; font-size: 6.4vmin; }
+  .fptt.l { width: 42vmin; height: 42vmin; font-size: 8vmin; }
+  .fptt.tx { background: radial-gradient(circle at 35% 30%, #ff7a2e, #d4530b); color: #fff; box-shadow: 0 0 0 6px rgba(255, 90, 58, .33), 0 4px 14px rgba(0, 0, 0, .8); }
+  .fptt.moving { outline: 3px dashed var(--cyan); outline-offset: 5px; }
+
+  .toast { position: fixed; left: 50%; bottom: 22vh; transform: translateX(-50%); z-index: 20; background: rgba(34, 34, 34, .93); color: #fff; padding: 8px 14px; border-radius: 8px;
+           font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; text-align: center; }
+  .toast.show { opacity: 1; }
+
+  /* ---------- modals ---------- */
+  .modal { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 10; display: none; align-items: center; justify-content: center; background: rgba(0, 0, 0, .67); padding: 6px; }
+  .modal.open { display: flex; }
+  .modal form { width: 100%; max-width: 440px; max-height: 100%; overflow-y: auto; background: var(--navy); color: var(--text); border: 1px solid var(--line);
+                border-radius: 12px; padding: 14px 16px; box-shadow: 0 8px 30px rgba(0, 0, 0, .67); -webkit-user-select: text; user-select: text; }
+  .modal h3 { margin: 0 0 10px; font-size: 17px; color: var(--amber); letter-spacing: .5px; }
+  .modal label { display: block; font-size: 12px; color: var(--dim); margin: 10px 0 3px; letter-spacing: .4px; }
+  .modal label.chk { display: flex; align-items: center; font-size: 15px; color: var(--text); margin: 12px 0; }
+  .modal label.chk input { width: 20px; height: 20px; margin: 0 10px 0 0; accent-color: var(--cyan); }
+  .modal input:not([type=checkbox]), .modal select { width: 100%; padding: 9px 10px; font-size: 16px; border-radius: 7px; border: 1px solid var(--line); background: #070b10; color: #fff; }
+  .modal input:focus, .modal select:focus { outline: none; border-color: var(--cyan); }
+  .modal .row { display: flex; } .modal .row > div { flex: 1; min-width: 0; } .modal .row > div + div { margin-left: 10px; }
+  .modal .btns { display: flex; margin-top: 16px; }
+  .modal .btns button { flex: 1; padding: 11px 6px; font-size: 15px; border-radius: 8px; border: 0; cursor: pointer; }
+  .modal .btns button + button { margin-left: 8px; }
+  .modal .save { background: #e47a17; color: #fff; font-weight: 700; } .modal .cancel { background: var(--steel); color: #ddd; }
+  .modal .danger { background: #6b1d1d; color: #fff; }
+  .modal .sethead { display: flex; align-items: center; margin-bottom: 8px; } .modal .sethead h3 { flex: 1; margin: 0 8px; text-align: center; }
+  .modal .sethead button { flex: 0 0 auto; padding: 6px 12px; font-size: 15px; border-radius: 8px; border: 0; background: var(--steel); color: #ddd; cursor: pointer; }
+  .modal .setview { display: none; } .modal .setview.on { display: block; }
+  .modal .menuitem, .modal .wide { display: block; width: 100%; margin: 8px 0; padding: 13px; font-size: 16px; text-align: left; border-radius: 8px;
+                                   border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+  .modal .menuitem::after { content: '\203A'; float: right; color: var(--cyan); }
+  .modal .wide { text-align: center; } .modal .wide.hot { border-color: #e47a17; background: #3a2a1a; }
+  .modal .opts3 { display: flex; margin-top: 8px; }
+  .modal .opts3 button { flex: 1; padding: 11px 6px; font-size: 15px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+  .modal .opts3 button + button { margin-left: 6px; }
+  .modal .note { font-size: 12px; color: var(--dim); margin: 8px 0; line-height: 1.4; }
+  .modal .acrow { display: flex; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .modal .acrow > * + * { margin-left: 8px; }
+  .modal .acrow > div { flex: 1; min-width: 0; }
+  .modal .acrow b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .modal .acrow small { display: block; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .modal .acrow button { padding: 7px 11px; border-radius: 6px; border: 0; background: var(--steel); color: #ddd; cursor: pointer; }
+  .modal .acrow button.use { background: #e47a17; color: #fff; }
+  .modal .empty { color: #777; font-size: 13px; padding: 6px 0; }
+</style>
+</head>
+<body>
+
+<div class="screen" id="screen">
+  <div class="call" id="call">OMNILINK</div>
+  <div class="status" id="status"><span id="statusText">Starting&hellip;</span><svg id="statusGear" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.71 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></div>
+  <div class="meter">
+    <div class="track" id="track"></div>
+    <div class="scale" id="scale"></div>
+    <div class="leds" id="leds"></div>
+    <div class="cap">RX / TX AUDIO LEVEL</div>
+  </div>
+  <div class="linkline" id="linkline"><span id="linkText">NOT LINKED</span></div>
+  <div class="chips" id="chips"></div>
+  <div class="bottom"><button type="button" class="conn" id="conn"><i></i><span id="connText">CONNECT</span></button></div>
+</div>
+
+<div class="fptt" id="fptt">PTT</div>
+<button class="gear" id="gear" type="button" aria-label="Settings">
+  <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.71 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
+</button>
+<div class="toast" id="toast"></div>
+
+<div class="modal" id="setModal">
+  <form id="setForm" autocomplete="off">
+    <div class="sethead"><button type="button" id="setBack">&#8249; Back</button><h3 id="setTitle">Settings</h3><button type="button" id="setClose">&times;</button></div>
+
+    <div class="setview" id="view-menu">
+      <button type="button" class="menuitem" data-view="acct">Accounts</button>
+      <button type="button" class="menuitem" data-view="nodes">Nodes &amp; DTMF</button>
+      <button type="button" class="menuitem" data-view="bt">Buttons &amp; Bluetooth</button>
+      <button type="button" class="menuitem" data-view="fptt">Floating PTT</button>
+      <button type="button" class="menuitem" id="advBtn">Audio &amp; advanced</button>
+      <p class="note" id="verNote"></p>
+    </div>
+
+    <div class="setview" id="view-acct">
+      <div id="acctList"></div>
+      <button type="button" class="wide" id="acctAdd">+ Add account</button>
+      <button type="button" class="wide hot" id="acctConn">Connect</button>
+      <p class="note">Each account calls your HamVoIP node directly over IAX2 (UDP, default port 4569) using an IAX client login from the node's iax.conf.</p>
+    </div>
+
+    <div class="setview" id="view-nodes">
+      <label for="nodeIn">Node number</label>
+      <input id="nodeIn" inputmode="numeric" maxlength="7" placeholder="2000">
+      <div class="opts3"><button type="button" id="nodeLink">Link</button><button type="button" id="nodeUnlink">Unlink</button><button type="button" id="nodeFav">&#9733; Save</button></div>
+      <button type="button" class="wide" id="nodeAll">Unlink all (*76)</button>
+      <label>Favorites</label>
+      <div id="favList"></div>
+      <label for="dtmfIn">Send DTMF</label>
+      <div class="row"><div><input id="dtmfIn" maxlength="32" placeholder="*327339" spellcheck="false" autocapitalize="characters"></div>
+        <div style="flex:0 0 88px"><button type="button" class="wide" id="dtmfSend" style="margin:0">Send</button></div></div>
+      <label>Saved DTMF codes</label>
+      <div id="macroList"></div>
+      <div class="row"><div><input id="mcLabel" maxlength="30" placeholder="Name"></div><div><input id="mcCode" maxlength="32" placeholder="*327339" spellcheck="false" autocapitalize="characters"></div></div>
+      <button type="button" class="wide" id="mcAdd">+ Save code</button>
+      <p class="note">Link / Unlink send *3 / *1 plus the node number to your HamVoIP node over the IAX link. The screen shows the nodes you linked from this app.</p>
+    </div>
+
+    <div class="setview" id="view-bt">
+      <p class="note">Tap <b>Assign</b>, then press the button: radio PTT / side keys, Bluetooth speaker-mic or headset buttons, or a Bluetooth keyboard. Device volume keys always control volume.</p>
+      <div id="btMap"></div>
+      <button type="button" class="wide" id="btClear">Clear all button assignments</button>
+      <label class="chk"><input type="checkbox" id="btAudio"> Use Bluetooth headset / speaker-mic for audio</label>
+      <p class="note">Pair the Bluetooth device in Android settings first. When on, RX audio and the PTT microphone use the Bluetooth headset.</p>
+      <button type="button" class="wide" id="btAdv">Raw button capture &amp; OEM PTT intents</button>
+    </div>
+
+    <div class="setview" id="view-fptt">
+      <label class="chk"><input type="checkbox" id="fpOn"> Show floating PTT button</label>
+      <label for="fpSize">Size</label>
+      <select id="fpSize"><option value="s">Small</option><option value="m">Medium</option><option value="l">Large</option></select>
+      <button type="button" class="wide" id="fpMove">Move button</button>
+      <button type="button" class="wide" id="fpReset">Reset position</button>
+      <p class="note">Hold the floating button to talk; release to listen.</p>
+    </div>
+  </form>
+</div>
+
+<div class="modal" id="credModal">
+  <form id="credForm" autocomplete="off">
+    <h3>HamVoIP account</h3>
+    <label for="cfName">Name</label><input id="cfName" maxlength="40" placeholder="Home node">
+    <div class="row">
+      <div><label for="cfHost">Node IP address / host</label><input id="cfHost" maxlength="253" required autocapitalize="off" spellcheck="false" placeholder="192.168.1.1"></div>
+      <div style="flex:0 0 84px"><label for="cfPort">Port</label><input id="cfPort" inputmode="numeric" maxlength="5" placeholder="4569"></div>
+    </div>
+    <div class="row">
+      <div><label for="cfNode">Node number</label><input id="cfNode" maxlength="32" required autocapitalize="off" spellcheck="false" placeholder="12345"></div>
+      <div><label for="cfCall">Callsign</label><input id="cfCall" maxlength="16" autocapitalize="characters" placeholder="N0CALL"></div>
+    </div>
+    <label for="cfUser">IAX username</label><input id="cfUser" maxlength="64" required autocapitalize="off" spellcheck="false" placeholder="iaxclient">
+    <label for="cfPass">IAX password (secret)</label><input id="cfPass" type="password" maxlength="128" autocomplete="new-password">
+    <label for="cfPtt">PTT signaling</label>
+    <select id="cfPtt"><option value="key">Radio key / unkey (IAXRpt, DVSwitch Mobile)</option><option value="dtmf">DTMF *99 / # (phone mode)</option></select>
+    <div class="btns"><button type="button" class="cancel" id="cfCancel">Cancel</button><button type="button" class="danger" id="cfDelete">Delete</button><button type="submit" class="save">Save &amp; connect</button></div>
+  </form>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const K = { acct: 'olht.accounts', idx: 'olht.account', auto: 'olht.auto', fav: 'olht.favorites', dtmf: 'olht.dtmf',
+              map: 'olht.btMap', fp: 'olht.floatPtt', links: 'olht.links' };
+  const NODE_RE = /^\d{3,7}$/;
+  const DTMF_RE = /^[0-9*#A-D]{1,32}$/;
+  const HOST_RE = /^[A-Za-z0-9.:\-\[\]]{1,253}$/;
+  const CALLED_RE = /^[A-Za-z0-9*#_+-]{1,32}$/;
+  const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+  const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage off */ } };
+
+  // Native radio engine; stubbed so the page still renders in a desktop browser.
+  const NEEDS_APP = 'Radio link needs the Android app';
+  const N = window.AndroidHT || {
+    radioConnect: () => NEEDS_APP, radioDisconnect: () => {}, radioPtt: () => NEEDS_APP, radioDtmf: () => NEEDS_APP,
+    radioState: () => '{"state":"idle"}', describeNode: () => '', isBtAudio: () => false, setBtAudio: () => {}, openAdvanced: () => toast(NEEDS_APP),
+    releaseAll: () => {}, getVersion: () => 'preview',
+  };
+
+  const S = {
+    accounts: load(K.acct, []), idx: Number(load(K.idx, 0)) || 0,
+    favorites: load(K.fav, []).map((f) => (typeof f === 'string' ? { id: f, name: '' } : f)).filter((f) => f && NODE_RE.test(f.id)),
+    sel: 0, pendingLink: '', users: 0,
+    links: load(K.links, []).filter((n) => NODE_RE.test(n)),
+    radio: { state: 'idle', detail: '', tx: false, remoteKeyed: false },
+    text: '', textAt: 0, lastRx: 0, editIdx: -1,
+  };
+  let pttHeld = false;
+
+  // ---------- helpers ----------
+  let toastTimer = 0;
+  function toast(msg) {
+    const el = $('toast'); el.textContent = msg; el.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  }
+  const vibrate = (ms) => { if (navigator.vibrate) navigator.vibrate(ms); };
+  const account = () => (S.accounts.length ? S.accounts[((S.idx % S.accounts.length) + S.accounts.length) % S.accounts.length] : null);
+  const connected = () => S.radio.state === 'connected';
+  const busy = () => S.radio.state === 'connected' || S.radio.state === 'connecting';
+  const favOf = (id) => S.favorites.find((f) => f.id === String(id));
+  const nodeName = (id) => { const f = favOf(id); return f && f.name ? f.name : 'Node ' + id; };
+  const saveLinks = () => save(K.links, S.links);
+
+  // ---------- connection ----------
+  function connect() {
+    const a = account();
+    if (!a) { toast('Add an account first'); openSettings('acct'); return; }
+    const err = N.radioConnect(JSON.stringify({
+      host: a.host, port: Number(a.port) || 4569, node: a.node, username: a.username,
+      password: a.password || '', callerId: a.callerId || '', pttMode: a.pttMode || 'key',
+    }));
+    if (err) { toast(err); return; }
+    save(K.auto, true);
+  }
+  function disconnect() {
+    pttUp();
+    N.radioDisconnect();
+    save(K.auto, false);
+  }
+
+  // ---------- PTT ----------
+  function pttDown() {
+    if (pttHeld) return;
+    if (!connected()) { toast(account() ? 'Not connected - press Green or open Settings' : 'Add an account in Settings'); return; }
+    const err = N.radioPtt(true);
+    if (err) { toast(err); return; }
+    pttHeld = true; vibrate(15); paint();
+  }
+  function pttUp() {
+    if (!pttHeld) return;
+    pttHeld = false;
+    N.radioPtt(false);
+    paint();
+  }
+
+  // ---------- node commands (DTMF over the IAX link) ----------
+  function sendDtmf(code) {
+    if (!connected()) { toast('Not connected'); return false; }
+    const err = N.radioDtmf(code);
+    if (err) { toast(err); return false; }
+    return true;
+  }
+  function linkNode(id) {
+    id = String(id || '').trim();
+    if (!NODE_RE.test(id)) { toast('Enter a 3-7 digit node'); return; }
+    if (!connected()) { S.pendingLink = id; if (!busy()) connect(); paint(); return; }
+    for (const other of S.links) if (other !== id) N.radioDtmf('*1' + other);   // one link at a time
+    if (!sendDtmf('*3' + id)) return;
+    S.pendingLink = '';
+    S.nodeText = '';
+    S.links = [id]; saveLinks(); paint();
+  }
+  function unlinkNode(id) {
+    id = String(id || '').trim();
+    if (!NODE_RE.test(id)) { toast('Enter a 3-7 digit node'); return; }
+    if (!sendDtmf('*1' + id)) return;
+    S.links = S.links.filter((n) => n !== id); saveLinks(); paint();
+  }
+  function unlinkAll() {
+    if (!sendDtmf('*76')) return;
+    S.links = []; saveLinks(); paint();
+  }
+
+  // ---------- node chips + device navigation ----------
+  // Focus ring walked by Left/Right: saved nodes, then + Add, CONNECT and the settings gear.
+  const ring = () => S.favorites.map((f) => f.id).concat(['+add', '+conn', '+gear']);
+  const ringItem = () => ring()[S.sel] || '';
+  function moveSel(dir) {
+    const n = ring().length;
+    S.sel = (S.sel + dir + n) % n;
+    paint();
+  }
+  function activate() {
+    const item = ringItem();
+    if (item === '+add') addNodePrompt();
+    else if (item === '+conn') toggleConnect();
+    else if (item === '+gear') openSettings();
+    else if (item) selectNode(item);
+  }
+  // Select a node: link it (dropping any other link); select the linked node again to unlink.
+  function selectNode(id) {
+    if (S.links.indexOf(id) >= 0 && connected()) { unlinkNode(id); return; }
+    linkNode(id);
+  }
+  function toggleConnect() {
+    if (busy()) { S.pendingLink = ''; disconnect(); toast('Disconnected'); } else connect();
+    paint();
+  }
+  function addNodePrompt() {
+    const id = (prompt('Add node number', '') || '').trim();
+    if (!id) return;
+    if (!NODE_RE.test(id)) { toast('Node must be 3-7 digits'); return; }
+    if (favOf(id)) { toast(id + ' is already saved'); return; }
+    const name = (prompt('Label for ' + id + ' (optional, e.g. HUB)', '') || '').trim().slice(0, 16);
+    S.favorites.push({ id: id, name: name }); save(K.fav, S.favorites);
+    S.sel = S.favorites.length - 1;
+    toast('\u2605 Saved ' + id);
+    paint();
+  }
+  function removeFavorite(id) {
+    const i = S.favorites.findIndex((f) => f.id === id);
+    if (i < 0 || !confirm('Remove node ' + id + '?')) return;
+    S.favorites.splice(i, 1); save(K.fav, S.favorites);
+    S.sel = Math.min(S.sel, ring().length - 1);
+    paint(); paintNodes();
+  }
+
+  // ---------- radio keys ----------
+  function greenPress() { activate(); }
+  function redPress() {
+    if (S.links.length && connected()) {
+      for (const id of S.links) N.radioDtmf('*1' + id);
+      S.links = []; saveLinks(); paint();
+      return;
+    }
+    if (busy()) { S.pendingLink = ''; disconnect(); toast('Disconnected'); paint(); }
+  }
+  function cycleAccount(dir) {
+    if (S.accounts.length < 2) { toast(S.accounts.length ? 'Only one account' : 'No accounts yet'); return; }
+    S.idx = (S.idx + dir + S.accounts.length) % S.accounts.length;
+    save(K.idx, S.idx);
+    const a = account();
+    toast('Account: ' + (a.name || a.host));
+    if (busy()) connect(); else paint();
+  }
+  function addFavorite(id) {
+    if (!NODE_RE.test(id)) { toast('Enter a 3-7 digit node'); return; }
+    if (favOf(id)) { toast(nodeName(id) + ' is already a favorite'); return; }
+    const name = (prompt('Label for node ' + id + ' (optional)', '') || '').trim().slice(0, 16);
+    S.favorites.push({ id: id, name: name }); save(K.fav, S.favorites);
+    toast('\u2605 Saved ' + (name || id));
+    paint(); paintNodes();
+  }
+
+  // ---------- screen ----------
+  const DB_MIN = -45, DB_MAX = 3, LED_N = 32;
+  (function buildMeter() {
+    const pos = (db) => ((db - DB_MIN) / (DB_MAX - DB_MIN) * 100) + '%';
+    [-45, -30, -20, -10, -3, 0, 3].forEach((db) => {
+      const t = document.createElement('i'); t.style.left = pos(db); $('track').appendChild(t);
+      const s = document.createElement('span'); s.style.left = pos(db); s.textContent = db > 0 ? '+' + db : String(db);
+      if (db === DB_MIN) s.className = 'first'; else if (db === DB_MAX) s.className = 'last';
+      $('scale').appendChild(s);
+    });
+    for (let i = 0; i < LED_N; i++) {
+      const db = DB_MIN + (i + 0.5) * (DB_MAX - DB_MIN) / LED_N;
+      const b = document.createElement('b');
+      b.className = db < -12 ? '' : db < -3 ? 'a' : 'r';
+      b.setAttribute('data-db', db.toFixed(1));
+      $('leds').appendChild(b);
+    }
+  })();
+  const ledEls = Array.prototype.slice.call($('leds').children);
+  // Native level is 0..100 over -45..0 dBFS.
+  function setLevel(pct) {
+    const db = pct > 0 ? pct * 0.45 - 45 : -999;
+    ledEls.forEach((b) => b.classList.toggle('on', Number(b.getAttribute('data-db')) <= db));
+  }
+
+  function paintChips() {
+    const box = $('chips'); box.innerHTML = '';
+    S.favorites.forEach((f, i) => {
+      const c = document.createElement('div');
+      c.className = 'chip' + (S.links.indexOf(f.id) >= 0 ? ' on' : '') + (S.sel === i ? ' sel' : '');
+      const id = document.createElement('span'); id.textContent = f.id;
+      c.appendChild(id);
+      let held = false;
+      bindLongPress(c, () => { held = true; vibrate(25); removeFavorite(f.id); });
+      c.onclick = () => { if (held) { held = false; return; } S.sel = i; selectNode(f.id); };
+      box.appendChild(c);
+    });
+    const add = document.createElement('div');
+    add.className = 'chip add' + (ringItem() === '+add' ? ' sel' : '');
+    add.textContent = '+ ADD';
+    add.onclick = () => { S.sel = S.favorites.length; addNodePrompt(); };
+    box.appendChild(add);
+    const sel = box.children[S.sel];
+    if (sel) box.scrollLeft = Math.max(0, sel.offsetLeft - (box.clientWidth - sel.offsetWidth) / 2);
+  }
+
+  // Scrolling text for the linked node from the AllStarLink directory, e.g. "W2ECR East Coast HUB1 Wilmington, NC, USA on 27339".
+  function linkDescription(id) {
+    const desc = N.describeNode(id);
+    if (desc) return desc + ' on ' + id;
+    const f = favOf(id);
+    return 'LINKED ' + id + (f && f.name ? ' \u2022 ' + f.name.toUpperCase() : '');
+  }
+
+  function paint() {
+    const a = account();
+    const r = S.radio;
+    const tx = pttHeld || r.tx;
+    $('call').textContent = a ? (a.callerId || a.name || 'NODE ' + a.node) : 'OMNILINK';
+    $('statusText').textContent = !a ? 'No account'
+      : r.state === 'connected' ? 'Connected \u00b7 ' + a.node + (S.users ? ' \u00b7 ' + S.users + (S.users === 1 ? ' user' : ' users') : '')
+      : r.state === 'connecting' ? (r.detail || 'Connecting\u2026')
+      : r.state === 'failed' ? (r.detail || 'Connection failed')
+      : 'Disconnected';
+    $('status').className = 'status' + (r.state === 'connected' ? ' ok' : r.state === 'failed' ? ' err' : '');
+    const ll = $('linkline'), lt = $('linkText');
+    const linked = S.links.length && !tx;
+    const text = tx ? 'TRANSMITTING' : linked ? linkDescription(S.links[0]) : S.pendingLink ? 'LINKING ' + S.pendingLink : 'NOT LINKED';
+    if (lt.textContent !== text) {
+      lt.textContent = text;
+      // Keep the scroll speed readable regardless of description length.
+      const secs = Math.max(8, Math.round(text.length * 0.35)) + 's';
+      lt.style.webkitAnimationDuration = secs; lt.style.animationDuration = secs;
+    }
+    ll.className = 'linkline' + (tx ? ' tx' : linked ? ' linked scroll' : '');
+    $('conn').className = 'conn' + (r.state === 'connected' ? ' live' : r.state === 'connecting' ? ' busy' : '') + (ringItem() === '+conn' ? ' sel' : '');
+    $('connText').textContent = r.state === 'connected' ? 'DISCONNECT' : r.state === 'connecting' ? 'CONNECTING' : 'CONNECT';
+    $('gear').classList.toggle('sel', ringItem() === '+gear');
+    paintChips();
+    applyFp();
+  }
+  setInterval(() => {
+    $('linkline').classList.toggle('rx', !(pttHeld || S.radio.tx) && (S.radio.remoteKeyed || Date.now() - S.lastRx < 400));
+  }, 150);
+
+  // Called by the native app.
+  window.HT = {
+    onState(s) {
+      const was = S.radio.state;
+      S.radio = s || S.radio;
+      if (!S.radio.tx && pttHeld && S.radio.state !== 'connected') pttHeld = false;
+      if (S.radio.state === 'connected' && was !== 'connected' && S.pendingLink) {
+        const id = S.pendingLink;
+        setTimeout(() => linkNode(id), 800);
+      }
+      if (S.radio.state === 'idle') { S.links = []; S.users = 0; }
+      else if (S.radio.state !== 'connected') S.users = 0;
+      paint();
+      if ($('view-acct').classList.contains('on')) paintAccts();
+    },
+    onLevel(rx, tx) {
+      if (rx > 0) S.lastRx = Date.now();
+      setLevel(pttHeld || S.radio.tx ? tx : rx);
+    },
+    onText(t) {
+      // app_rpt sends its network as "L T27339,T1000,R2000"; show only the user count, not the raw list.
+      t = String(t || '').trim();
+      if (t.indexOf('L ') !== 0 && t !== 'L') return;
+      const own = account() ? String(account().node) : '';
+      const nodes = t.slice(1).split(',').map((s) => s.trim().replace(/^[A-Z]/, '')).filter((s) => s && s !== own);
+      if (nodes.length !== S.users) { S.users = nodes.length; paint(); }
+    },
+    onDirectory() { $('linkText').textContent = ''; paint(); },
+    onButton(type, code, label) { buttonEvent(type === 'down', code, label); },
+    openSettings() { if ($('setModal').classList.contains('open')) closeSettings(); else openSettings(); },
+  };
+
+  // ---------- button mapping (hardware keys, OEM PTT intents, Bluetooth buttons) ----------
+  const ACTIONS = [['ptt', 'PTT (hold)'], ['up', 'Up \u2013 previous account'], ['down', 'Down \u2013 next account'],
+    ['left', 'Left \u2013 previous node'], ['right', 'Right \u2013 next node'], ['green', 'Green / Select \u2013 link selected node'], ['red', 'Red \u2013 unlink / disconnect']];
+  const ACTION_FN = { up: () => cycleAccount(-1), down: () => cycleAccount(1), left: () => moveSel(-1), right: () => moveSel(1), green: greenPress, red: redPress };
+  const bt = { learning: null, map: load(K.map, {}) };
+  const typing = (e) => e.target && e.target.closest && e.target.closest('input, textarea, select');
+  const keyAction = (code) => Object.keys(bt.map).find((a) => { const b = bt.map[a]; return b && b.codes && b.codes.indexOf(code) >= 0; });
+  function assign(action, binding) {
+    for (const k of Object.keys(bt.map)) {
+      if (k !== action && binding && bt.map[k] && bt.map[k].codes.some((c) => binding.codes.indexOf(c) >= 0)) delete bt.map[k];   // one button, one job
+    }
+    if (binding) bt.map[action] = binding; else delete bt.map[action];
+    bt.learning = null;
+    save(K.map, bt.map);
+    paintBt();
+    const name = (ACTIONS.find((x) => x[0] === action) || [0, action])[1];
+    toast(binding ? name + ': ' + binding.label : name + ': cleared');
+  }
+  function press(action) { if (action === 'ptt') pttDown(); else if (ACTION_FN[action]) ACTION_FN[action](); }
+  function release(action) { if (action === 'ptt') pttUp(); }
+  // One entry point for native radio buttons/OEM intents (HT.onButton) and desktop keyboards.
+  function buttonEvent(down, code, label) {
+    if (!code) return false;
+    if (bt.learning) {
+      if (down) assign(bt.learning, { codes: [code], label: label || code });
+      return true;
+    }
+    const a = keyAction(code);
+    if (!a) return false;
+    if (down) press(a); else release(a);
+    return true;
+  }
+  const domCode = (e) => e.code || e.key || e.keyIdentifier || (e.keyCode ? 'Key' + e.keyCode : '');
+  const modalOpen = () => !!document.querySelector('.modal.open');
+  // Radio D-pad (unmapped): Left/Right walk the node row, Select/Enter activates.
+  const NAV = { 37: -1, 39: 1 };
+  document.addEventListener('keydown', (e) => {
+    if (typing(e) || e.repeat) return;
+    if (buttonEvent(true, domCode(e), 'Key ' + domCode(e))) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (modalOpen()) return;
+    if (NAV[e.keyCode]) { e.preventDefault(); moveSel(NAV[e.keyCode]); }
+    else if (e.keyCode === 13 || e.keyCode === 23) { e.preventDefault(); activate(); }
+  }, true);
+  document.addEventListener('keyup', (e) => {
+    if (typing(e)) return;
+    if (buttonEvent(false, domCode(e))) { e.preventDefault(); e.stopImmediatePropagation(); }
+  }, true);
+
+  // ---------- floating PTT ----------
+  const FP_DEFAULT = { on: false, size: 'l', x: 50, y: 74 };
+  const fp = Object.assign({}, FP_DEFAULT, load(K.fp, {}));
+  if (Number(load('olht.fpVer', 1)) < 2) { fp.on = false; save(K.fp, fp); save('olht.fpVer', 2); }   // new default: off
+  let fpMoving = false, fpDrag = false;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  function applyFp() {
+    const el = $('fptt');
+    el.className = 'fptt ' + fp.size + (fp.on ? ' on' : '') + (fpMoving ? ' moving' : '') + (pttHeld || S.radio.tx ? ' tx' : '');
+    el.style.left = fp.x + '%';
+    el.style.top = fp.y + '%';
+  }
+  // Pointer Events need Chrome 55; Android 5.x radios ship WebView 49, so fall back to touch + mouse.
+  function onPress(el, down, move, up) {
+    if (window.PointerEvent) {
+      el.addEventListener('pointerdown', (e) => { try { el.setPointerCapture(e.pointerId); } catch (x) { /* ok */ } down(e.clientX, e.clientY, e); });
+      el.addEventListener('pointermove', (e) => move(e.clientX, e.clientY));
+      ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((t) => el.addEventListener(t, () => up()));
+      return;
+    }
+    let touched = false;
+    el.addEventListener('touchstart', (e) => { touched = true; const t = e.changedTouches[0]; down(t.clientX, t.clientY, e); });
+    el.addEventListener('touchmove', (e) => { const t = e.changedTouches[0]; move(t.clientX, t.clientY); });
+    ['touchend', 'touchcancel'].forEach((t) => el.addEventListener(t, () => up()));
+    el.addEventListener('mousedown', (e) => { if (!touched) down(e.clientX, e.clientY, e); });
+    el.addEventListener('mousemove', (e) => { if (!touched) move(e.clientX, e.clientY); });
+    ['mouseup', 'mouseleave'].forEach((t) => el.addEventListener(t, () => { if (!touched) up(); }));
+  }
+
+  (function bindFp() {
+    const el = $('fptt');
+    onPress(el, (x, y, e) => {
+      if (e.cancelable) e.preventDefault();
+      if (fpMoving) { fpDrag = true; return; }
+      pttDown();
+    }, (x, y) => {
+      if (!fpMoving || !fpDrag) return;
+      fp.x = clamp(x / window.innerWidth * 100, 8, 92);
+      fp.y = clamp(y / window.innerHeight * 100, 8, 92);
+      applyFp();
+    }, () => {
+      if (fpMoving) { if (fpDrag) { fpDrag = false; save(K.fp, fp); } return; }
+      pttUp();
+    });
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  })();
+  $('screen').addEventListener('click', () => {
+    if (!fpMoving) return;
+    fpMoving = false; save(K.fp, fp); applyFp(); toast('PTT position saved');
+  });
+
+  function bindLongPress(el, fn) {
+    let timer = 0, x0 = 0, y0 = 0;
+    onPress(el, (x, y) => { x0 = x; y0 = y; clearTimeout(timer); timer = setTimeout(fn, 650); },
+      (x, y) => { if (Math.abs(x - x0) > 10 || Math.abs(y - y0) > 10) clearTimeout(timer); },
+      () => clearTimeout(timer));
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  // ---------- settings ----------
+  const VIEWS = { menu: 'Settings', acct: 'Accounts', nodes: 'Nodes & DTMF', bt: 'Buttons & Bluetooth', fptt: 'Floating PTT' };
+  function showView(v) {
+    for (const k of Object.keys(VIEWS)) $('view-' + k).classList.toggle('on', k === v);
+    $('setTitle').textContent = VIEWS[v];
+    $('setBack').style.visibility = v === 'menu' ? 'hidden' : 'visible';
+    if (v !== 'bt') bt.learning = null;
+    if (v === 'acct') paintAccts();
+    if (v === 'nodes') paintNodes();
+    if (v === 'bt') { paintBt(); $('btAudio').checked = N.isBtAudio(); }
+    if (v === 'fptt') { $('fpOn').checked = fp.on; $('fpSize').value = fp.size; }
+    if (v === 'menu') $('verNote').textContent = 'OmniLink HT ' + N.getVersion();
+  }
+  function openSettings(v) { pttUp(); showView(v || 'menu'); $('setModal').classList.add('open'); }
+  function closeSettings() { bt.learning = null; $('setModal').classList.remove('open'); }
+
+  function row(title, sub, buttons) {
+    const r = document.createElement('div'); r.className = 'acrow';
+    const d = document.createElement('div');
+    const b = document.createElement('b'); b.textContent = title;
+    const sm = document.createElement('small'); sm.textContent = sub;
+    d.appendChild(b); d.appendChild(sm); r.appendChild(d);
+    buttons.forEach((spec) => {
+      const btn = document.createElement('button'); btn.type = 'button'; btn.textContent = spec[0];
+      if (spec[1]) btn.className = spec[1];
+      btn.onclick = spec[2]; r.appendChild(btn);
+    });
+    return r;
+  }
+  function empty(box, text) { const p = document.createElement('div'); p.className = 'empty'; p.textContent = text; box.appendChild(p); }
+
+  function paintAccts() {
+    const box = $('acctList'); box.innerHTML = '';
+    const cur = account();
+    S.accounts.forEach((a, i) => {
+      const live = a === cur && busy();
+      box.appendChild(row((a.name || a.host) + (a === cur ? '  \u25cf' : ''),
+        (a.callerId ? a.callerId + ' \u00b7 ' : '') + a.username + '@' + a.host + ':' + (a.port || 4569) + ' \u00b7 node ' + a.node,
+        [[a === cur ? (live ? 'Active' : 'Use') : 'Use', 'use', () => { S.idx = i; save(K.idx, i); connect(); paintAccts(); }],
+         ['Edit', '', () => openCreds(i)]]));
+    });
+    if (!S.accounts.length) empty(box, 'No accounts yet - add your HamVoIP node.');
+    $('acctConn').textContent = busy() ? 'Disconnect' : 'Connect';
+    $('acctConn').hidden = !S.accounts.length;
+  }
+
+  function paintNodes() {
+    const box = $('favList'); box.innerHTML = '';
+    S.favorites.forEach((f, i) => box.appendChild(row(nodeName(f.id) + (S.links.indexOf(f.id) >= 0 ? '  \u25cf' : ''), 'Node ' + f.id,
+      [['Link', 'use', () => { linkNode(f.id); paintNodes(); }],
+       ['\u2715', '', () => removeFavorite(f.id)]])));
+    if (!S.favorites.length) empty(box, 'No favorites yet.');
+    const mbox = $('macroList'); mbox.innerHTML = '';
+    const macros = load(K.dtmf, []);
+    macros.forEach((m, i) => mbox.appendChild(row(m.label || m.code, m.code,
+      [['Send', 'use', () => sendDtmf(m.code, m.label)],
+       ['\u2715', '', () => { macros.splice(i, 1); save(K.dtmf, macros); paintNodes(); }]])));
+    if (!macros.length) empty(mbox, 'No saved codes yet.');
+  }
+
+  function paintBt() {
+    const box = $('btMap'); box.innerHTML = '';
+    ACTIONS.forEach((entry) => {
+      const a = entry[0], label = entry[1];
+      const learning = bt.learning === a;
+      box.appendChild(row(label, learning ? 'Press that button now\u2026' : (bt.map[a] ? bt.map[a].label : 'not set'),
+        [[learning ? 'Cancel' : 'Assign', learning ? 'use' : '', () => { bt.learning = learning ? null : a; paintBt(); }],
+         ['\u2715', '', () => assign(a, null)]]));
+    });
+  }
+
+  // ---------- account editor ----------
+  function openCreds(i) {
+    S.editIdx = i;
+    const a = i >= 0 ? S.accounts[i] : {};
+    $('cfName').value = a.name || '';
+    $('cfHost').value = a.host || '';
+    $('cfPort').value = a.port || '';
+    $('cfNode').value = a.node || '';
+    $('cfCall').value = a.callerId || '';
+    $('cfUser').value = a.username || '';
+    $('cfPass').value = '';
+    $('cfPass').placeholder = i >= 0 ? 'leave blank to keep current' : '';
+    $('cfPtt').value = a.pttMode || 'key';
+    $('cfDelete').hidden = i < 0;
+    closeSettings();
+    $('credModal').classList.add('open');
+  }
+  function closeCreds() { $('cfPass').value = ''; $('credModal').classList.remove('open'); }
+  function saveCreds(e) {
+    e.preventDefault();
+    const prev = S.editIdx >= 0 ? S.accounts[S.editIdx] : {};
+    const host = $('cfHost').value.trim();
+    const port = $('cfPort').value.trim() || '4569';
+    const node = $('cfNode').value.trim();
+    const username = $('cfUser').value.trim();
+    const password = $('cfPass').value || prev.password || '';
+    if (!HOST_RE.test(host)) { toast('Enter the node IP address or hostname'); return; }
+    if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) { toast('Port must be 1-65535'); return; }
+    if (!CALLED_RE.test(node)) { toast('Enter the node number'); return; }
+    if (!username) { toast('Enter the IAX username'); return; }
+    if (!password) { toast('Enter the IAX password'); return; }
+    const acct = { name: $('cfName').value.trim(), host: host, port: Number(port), node: node, username: username, password: password,
+      callerId: $('cfCall').value.trim().toUpperCase(), pttMode: $('cfPtt').value === 'dtmf' ? 'dtmf' : 'key' };
+    if (S.editIdx >= 0) S.accounts[S.editIdx] = acct; else S.accounts.push(acct);
+    S.idx = S.editIdx >= 0 ? S.editIdx : S.accounts.length - 1;
+    save(K.acct, S.accounts); save(K.idx, S.idx);
+    closeCreds();
+    toast('Saved - connecting to ' + host);
+    connect();
+    paint();
+  }
+  function deleteCreds() {
+    const i = S.editIdx;
+    if (i < 0) return;
+    if (!confirm('Delete account ' + (S.accounts[i].name || S.accounts[i].host) + '?')) return;
+    const wasCurrent = account() === S.accounts[i];
+    S.accounts.splice(i, 1);
+    if (S.idx >= S.accounts.length) S.idx = 0;
+    save(K.acct, S.accounts); save(K.idx, S.idx);
+    if (wasCurrent) disconnect();
+    closeCreds(); openSettings('acct'); paint();
+  }
+
+  // ---------- wiring ----------
+  $('gear').onclick = () => openSettings();
+  Array.prototype.forEach.call(document.querySelectorAll('#view-menu [data-view]'), (el) => { el.onclick = () => showView(el.dataset.view); });
+  $('advBtn').onclick = () => { closeSettings(); N.openAdvanced(); };
+  $('btAdv').onclick = () => { closeSettings(); N.openAdvanced(); };
+  $('setBack').onclick = () => showView('menu');
+  $('setClose').onclick = closeSettings;
+  $('setForm').addEventListener('submit', (e) => e.preventDefault());
+  $('setModal').addEventListener('click', (e) => { if (e.target === $('setModal')) closeSettings(); });
+
+  $('acctAdd').onclick = () => openCreds(-1);
+  $('acctConn').onclick = () => { if (busy()) disconnect(); else connect(); setTimeout(paintAccts, 300); };
+  $('credForm').addEventListener('submit', saveCreds);
+  $('cfCancel').onclick = () => { closeCreds(); openSettings('acct'); };
+  $('cfDelete').onclick = deleteCreds;
+  $('credModal').addEventListener('click', (e) => { if (e.target === $('credModal')) closeCreds(); });
+
+  $('nodeLink').onclick = () => { linkNode($('nodeIn').value); paintNodes(); };
+  $('nodeUnlink').onclick = () => { unlinkNode($('nodeIn').value); paintNodes(); };
+  $('nodeFav').onclick = () => addFavorite(($('nodeIn').value || S.links[0] || '').trim());
+  $('nodeAll').onclick = () => { if (confirm('Unlink every node from your HamVoIP node (*76)?')) { unlinkAll(); paintNodes(); } };
+  $('dtmfSend').onclick = () => {
+    const code = $('dtmfIn').value.trim().toUpperCase();
+    if (!DTMF_RE.test(code)) { toast('DTMF: 0-9 * # A-D, up to 32'); return; }
+    if (sendDtmf(code)) $('dtmfIn').value = '';
+  };
+  $('mcAdd').onclick = () => {
+    const code = $('mcCode').value.trim().toUpperCase();
+    if (!DTMF_RE.test(code)) { toast('DTMF: 0-9 * # A-D, up to 32'); return; }
+    const macros = load(K.dtmf, []);
+    macros.push({ label: $('mcLabel').value.trim().slice(0, 30), code: code });
+    save(K.dtmf, macros);
+    $('mcLabel').value = ''; $('mcCode').value = '';
+    paintNodes();
+  };
+
+  $('btClear').onclick = () => { if (confirm('Clear all button assignments?')) { bt.map = {}; save(K.map, bt.map); paintBt(); } };
+  $('btAudio').onchange = () => N.setBtAudio($('btAudio').checked);
+
+  $('fpOn').onchange = () => { fp.on = $('fpOn').checked; save(K.fp, fp); applyFp(); };
+  $('fpSize').onchange = () => { fp.size = $('fpSize').value; save(K.fp, fp); applyFp(); };
+  $('fpMove').onclick = () => { closeSettings(); fp.on = true; fpMoving = true; applyFp(); toast('Drag the PTT button, then tap the screen to finish'); };
+  $('fpReset').onclick = () => { Object.assign(fp, { x: FP_DEFAULT.x, y: FP_DEFAULT.y }); save(K.fp, fp); applyFp(); toast('PTT position reset'); };
+
+  document.addEventListener('visibilitychange', () => { if (document.hidden) pttUp(); });
+
+  // ---------- start ----------
+  // First run on a fresh install: seed the station's HamVoIP login and connect.
+  const PRESET = { name: 'KJ5SNL', host: '192.168.1.1', port: 4570, node: '1999', username: 'myphone-iaxrpt', password: 'password', callerId: 'KJ5SNL', pttMode: 'key' };
+  const PRESET_VER = 2;
+  if (!S.accounts.length && localStorage.getItem(K.acct) === null) {
+    S.accounts = [PRESET]; S.idx = 0;
+    save(K.acct, S.accounts); save(K.idx, 0); save(K.auto, true);
+  } else if (Number(load('olht.presetVer', 1)) < PRESET_VER) {
+    // Move the earlier preset (LAN address, wrong port) to the node's public IAX address.
+    S.accounts.forEach((a) => { if (a.username === PRESET.username && a.node === PRESET.node) { a.host = PRESET.host; a.port = PRESET.port; } });
+    save(K.acct, S.accounts);
+  }
+  save('olht.presetVer', PRESET_VER);
+  // Starter nodes, added once; later additions come from + ADD.
+  if (Number(load('olht.nodeSeed', 0)) < 1) {
+    [{ id: '27339', name: 'HUB' }, { id: '2439', name: '' }].forEach((f) => { if (!favOf(f.id)) S.favorites.push(f); });
+    save(K.fav, S.favorites); save('olht.nodeSeed', 1);
+  }
+  $('conn').onclick = () => { S.sel = S.favorites.length + 1; toggleConnect(); };
+  $('statusGear').addEventListener('click', () => openSettings());
+  try { S.radio = JSON.parse(N.radioState()) || S.radio; } catch (e) { /* idle */ }
+  paint();
+  if (!S.accounts.length) setTimeout(() => openSettings('acct'), 400);
+  else if (load(K.auto, false) && !busy()) connect();
+})();
+</script>
+</body>
+</html>

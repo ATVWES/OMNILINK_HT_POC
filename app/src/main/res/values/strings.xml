@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OmniLink HT</string>
+    <string name="config_title">Audio &amp; Advanced</string>
+    <string name="save">Save</string>
+    <string name="close">Close</string>
+    <string name="exit_app">Exit app</string>
+
+    <string name="section_audio">AUDIO</string>
+    <string name="opt_loudspeaker">Loudspeaker (RX through front speaker)</string>
+    <string name="opt_comm_mode">Communication audio mode (voice-call routing)</string>
+    <string name="opt_keep_alive">Keep link alive with screen off (wake + Wi-Fi lock)</string>
+    <string name="volume_help">Use the device volume keys to set the listening volume.</string>
+
+    <string name="section_buttons">HARDWARE BUTTON CAPTURE</string>
+    <string name="opt_dpad">Capture D-pad / Enter keys</string>
+    <string name="live_help">Press any radio or Bluetooth button now; raw keyCodes and OEM broadcasts appear below. Map them in Settings &gt; Buttons &amp; Bluetooth.</string>
+    <string name="clear_log">Clear log</string>
+    <string name="live_empty">(waiting for a button press…)</string>
+
+    <string name="section_broadcasts">OEM BROADCAST INTENTS</string>
+    <string name="custom_actions_hint">com.vendor.ptt.down\ncom.vendor.ptt.up</string>
+    <string name="custom_actions_help">Custom actions, one per line. Names ending in down/up (or press/release) set the state; others toggle.</string>
+
+    <string name="notif_channel">Radio keep-alive</string>
+    <string name="notif_title">OmniLink HT Active</string>
+    <string name="notif_text">Keeping the HamVoIP link and PTT alive</string>
+</resources>
