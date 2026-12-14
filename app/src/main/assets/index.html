@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>OmniLink HT</title>
 <style>
-  :root { --bg: #050505; --navy: #0e141c; --panel: #16202b; --steel: #2b3743; --line: #34424f; --amber: #ffb347; --cyan: #4fd8e8;
+  :root { --bg: #000; --navy: #0e141c; --panel: #16202b; --steel: #2b3743; --line: #34424f; --amber: #ffb347; --cyan: #4fd8e8;
           --lcd: #e6d200; --red: #ff5a3a; --green: #3ad35a; --text: #e6edf3; --dim: #8a9baa; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   [hidden] { display: none !important; }
@@ -16,13 +16,12 @@
 
   /* ---------- radio screen ---------- */
   .screen { position: fixed; left: 0; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; padding: 4vmin 5vmin;
-            background: radial-gradient(ellipse at 50% 0%, #101c29 0%, #070b10 75%); border: 1px solid #1c2a38; border-radius: 3vmin; }
-  .call { font-family: 'BlackOps', Impact, sans-serif; font-size: calc(9vmin + 5pt); line-height: 1.05; color: #3fb6ff; letter-spacing: .04em;
-          text-shadow: 0 0 6px #1e90ff, 0 0 14px rgba(30, 144, 255, .65); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            background: #000; border: 1px solid #1c2a38; border-radius: 3vmin; }
+  .call { font-family: 'BlackOps', Impact, sans-serif; font-size: calc(9vmin + 5pt); line-height: 1.05; color: #4169e1; letter-spacing: .04em;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .status { display: flex; align-items: center; margin-top: .6vmin; font-size: calc(4.6vmin + 5pt); color: var(--amber); white-space: nowrap; overflow: hidden; }
   .status span { overflow: hidden; text-overflow: ellipsis; }
   .status.ok { color: var(--green); } .status.err { color: #ff7a5a; }
-  .status svg { flex: none; width: 1em; height: 1em; margin-left: .35em; fill: var(--amber); }
 
   .meter { margin-top: 2.4vmin; }
   .track { position: relative; height: 2.2vmin; min-height: 5px; border-radius: 2vmin; background: #1b2530; border: 1px solid #2c3a48; }
@@ -39,6 +38,10 @@
   .cap { display: flex; align-items: center; margin-top: 1vmin; font-size: calc(1.8vmin + 4pt); color: #8fa0b0; letter-spacing: .08em; white-space: nowrap; }
   .cap:before, .cap:after { content: ''; flex: 1; height: 1.6vmin; min-height: 4px; margin: 0 1.6vmin;
                             background: repeating-linear-gradient(90deg, #2c3a48 0, #2c3a48 1px, transparent 1px, transparent 3px); }
+  .inforow { display: flex; align-items: center; justify-content: space-between; margin-top: 1.4vmin; font-size: calc(3.4vmin + 5pt); font-weight: 700; white-space: nowrap; }
+  .inforow span { overflow: hidden; text-overflow: ellipsis; }
+  #acctName { color: #cfe3f5; font-size: calc(3.4vmin + 7pt); }
+  #userCount { flex: none; margin-left: 1em; color: var(--green); }
 
   .linkline { flex: 1 0 auto; display: flex; align-items: center; justify-content: center; min-height: 1.4em; text-align: center;
               font-family: 'Droid Sans Mono', 'Roboto Mono', monospace; font-size: calc(7vmin + 5pt); letter-spacing: .06em;
@@ -46,20 +49,22 @@
   .linkline.linked { color: #6dff9b; text-shadow: 0 0 8px #27e070; }
   .linkline.rx { color: #b8ffcf; text-shadow: 0 0 12px #27e070; }
   .linkline.tx { color: #ff6b5a; text-shadow: 0 0 10px #ff3b30; }
-  .linkline.scroll { justify-content: flex-start; }
-  .linkline.scroll span { display: inline-block; padding-left: 100%; -webkit-animation: marquee 12s linear infinite; animation: marquee 12s linear infinite; }
-  @-webkit-keyframes marquee { from { -webkit-transform: translateX(0); } to { -webkit-transform: translateX(-100%); } }
-  @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+  /* Channel line: ◀ TITLE ▶. The arrows step through the account's channels. */
+  #linkText { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .linkline .arr { flex: none; padding: .15em .35em; border: 0; border-radius: 1vmin; background: none; color: #5b6b7b; font-size: .7em; line-height: 1; cursor: pointer; }
+  .linkline.sel .arr { background: var(--cyan); color: #000; }
+  /* Low-density radio screens (e.g. 90 dpi): a soft glow is wider than the letter strokes, so drop it for crisp text. */
+  @media (max-resolution: 0.99dppx) { .linkline, .linkline.linked, .linkline.rx, .linkline.tx { text-shadow: none; } }
 
-  .chips { display: flex; overflow-x: auto; overflow-y: hidden; padding: 1vmin .5vmin; -webkit-overflow-scrolling: touch; }
-  .chips::-webkit-scrollbar { display: none; }
-  .chip { flex: none; display: flex; align-items: center; margin-right: 2.2vmin; padding: 1.6vmin 2.8vmin; border-radius: 1.6vmin;
-          border: 1px solid #3a4b5c; background: #141d27; color: var(--text); font-size: calc(4vmin + 5pt); font-weight: 700; white-space: nowrap; }
-  .chip .st { color: #ffb020; margin-right: .4em; }
-  .chip small { margin-left: .5em; font-size: .62em; font-weight: 400; color: #9fb0c0; letter-spacing: .06em; }
-  .chip.on { border-color: #2fd26a; background: #10261a; }
-  .chip.add { color: var(--cyan); border-style: dashed; }
-  .chip.sel { border-color: var(--cyan); box-shadow: 0 0 0 1px var(--cyan), 0 0 10px rgba(79, 216, 232, .55); }
+  /* Single CHANNEL button: opens the account's channel list. */
+  .chanrow { display: flex; justify-content: center; padding: 1vmin .5vmin; }
+  .chanbtn { display: flex; align-items: center; max-width: 100%; padding: 1.6vmin 4vmin; border-radius: 1.6vmin; border: 1px solid #3a4b5c; background: #141d27;
+             color: var(--text); font-size: calc(4vmin + 5pt); font-weight: 800; letter-spacing: .04em; white-space: nowrap; overflow: hidden; cursor: pointer; }
+  .chanbtn small { flex: none; margin-right: .5em; font-size: .7em; font-weight: 700; color: var(--amber); letter-spacing: .08em; }
+  .chanbtn span { overflow: hidden; text-overflow: ellipsis; }
+  .chanbtn.on { border-color: #2fd26a; background: #10261a; }
+  /* Selection highlight: thick cyan ring plus a cyan fill so it reads clearly on tiny radio screens. */
+  .chanbtn.sel { border-color: var(--cyan); background: #0d3a44; color: #fff; box-shadow: 0 0 0 2px var(--cyan), 0 0 10px rgba(79, 216, 232, .7); }
 
   .bottom { display: flex; justify-content: center; align-items: center; margin-top: 2vmin; min-height: 13vmin; }
   .conn { display: flex; align-items: center; padding: 1.6vmin 4.5vmin; border-radius: 1.6vmin; border: 1.5px solid #2fd26a; background: #0f2a18;
@@ -67,8 +72,11 @@
   .conn i { width: 2.4vmin; height: 2.4vmin; min-width: 7px; min-height: 7px; margin-right: 1.6vmin; border-radius: 50%; background: #2fd26a; box-shadow: 0 0 6px #2fd26a; }
   .conn.busy { border-color: #ffb020; background: #2a210c; box-shadow: 0 0 10px rgba(255, 176, 32, .35); } .conn.busy i { background: #ffb020; box-shadow: 0 0 6px #ffb020; }
   .conn.live { border-color: #ff5a3a; background: #2a1210; box-shadow: 0 0 10px rgba(255, 90, 58, .35); } .conn.live i { background: #ff5a3a; box-shadow: 0 0 6px #ff5a3a; }
-  .conn.sel { outline: 2px solid var(--cyan); outline-offset: 2px; }
-  .gear.sel { box-shadow: 0 0 0 2px var(--cyan), 0 0 10px rgba(79, 216, 232, .55); }
+  .conn.sel { outline: 3px solid var(--cyan); outline-offset: 2px; }
+  .gear.sel { background: #0d3a44; }
+  /* A real ring element: Chrome 49 WebView doesn't paint box-shadow on these fixed round buttons. */
+  .gear.sel::after, .acctbtn.sel::after { content: ''; position: absolute; left: -5px; top: -5px; right: -5px; bottom: -5px;
+                                        border: 3px solid var(--cyan); border-radius: 50%; pointer-events: none; }
   /* Tiny PoC radio screens (e.g. 160x128): compact the meter so the link line keeps its room. */
   @media (max-height: 260px) {
     .meter { margin-top: 1vmin; }
@@ -83,6 +91,15 @@
           display: flex; align-items: center; justify-content: center; padding: 0; opacity: .9; cursor: pointer; }
   .gear svg { width: 58%; height: 58%; fill: currentColor; }
   .gear:active { background: var(--steel); }
+
+  /* ---------- account switch button (top right) ---------- */
+  .call, .status { padding-right: calc(12vmin + 18px); }
+  .acctbtn { position: fixed; right: 3vmin; top: 3vmin; top: calc(3vmin + env(safe-area-inset-top)); z-index: 5; width: 11vmin; height: 11vmin; min-width: 26px; min-height: 26px;
+             max-width: 60px; max-height: 60px; border-radius: 50%; border: 0; background: none; padding: 0; cursor: pointer; }
+  .acctbtn svg { width: 100%; height: 100%; display: block; }
+  .acctbtn:active { -webkit-filter: brightness(1.3); filter: brightness(1.3); }
+  .acctbtn b { position: absolute; right: -4%; bottom: -4%; min-width: 42%; height: 42%; padding: 0 .2em; border-radius: 1em; background: var(--amber); color: #111;
+               font-size: calc(2.4vmin + 5pt); line-height: 1; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 1.5px var(--bg); }
 
   /* ---------- floating PTT ---------- */
   .fptt { position: fixed; z-index: 4; display: none; align-items: center; justify-content: center; transform: translate(-50%, -50%);
@@ -110,6 +127,7 @@
   .modal label.chk input { width: 20px; height: 20px; margin: 0 10px 0 0; accent-color: var(--cyan); }
   .modal input:not([type=checkbox]), .modal select { width: 100%; padding: 9px 10px; font-size: 16px; border-radius: 7px; border: 1px solid var(--line); background: #070b10; color: #fff; }
   .modal input:focus, .modal select:focus { outline: none; border-color: var(--cyan); }
+  .modal .kf { outline: 3px solid var(--cyan); outline-offset: 1px; }
   .modal .row { display: flex; } .modal .row > div { flex: 1; min-width: 0; } .modal .row > div + div { margin-left: 10px; }
   .modal .btns { display: flex; margin-top: 16px; }
   .modal .btns button { flex: 1; padding: 11px 6px; font-size: 15px; border-radius: 8px; border: 0; cursor: pointer; }
@@ -135,26 +153,39 @@
   .modal .acrow button { padding: 7px 11px; border-radius: 6px; border: 0; background: var(--steel); color: #ddd; cursor: pointer; }
   .modal .acrow button.use { background: #e47a17; color: #fff; }
   .modal .empty { color: #777; font-size: 13px; padding: 6px 0; }
+  .modal .chrow { display: flex; align-items: center; width: 100%; margin: 6px 0; padding: 10px; font-size: 16px; text-align: left; border-radius: 8px;
+                  border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+  .modal .chrow .n { flex: none; width: 1.7em; color: var(--amber); font-weight: 700; }
+  .modal .chrow .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+  .modal .chrow .id { flex: none; margin-left: 8px; color: var(--dim); font-size: 13px; }
+  .modal .chrow.on { border-color: #2fd26a; background: #10261a; } .modal .chrow.on .id { color: var(--green); }
+  .modal .wide.danger { background: #6b1d1d; border-color: #8a2a2a; color: #fff; }
 </style>
 </head>
 <body>
 
 <div class="screen" id="screen">
   <div class="call" id="call">OMNILINK</div>
-  <div class="status" id="status"><span id="statusText">Starting&hellip;</span><svg id="statusGear" viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.71 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg></div>
+  <div class="status" id="status"><span id="statusText">Starting&hellip;</span></div>
   <div class="meter">
     <div class="track" id="track"></div>
     <div class="scale" id="scale"></div>
     <div class="leds" id="leds"></div>
     <div class="cap">RX / TX AUDIO LEVEL</div>
   </div>
-  <div class="linkline" id="linkline"><span id="linkText">NOT LINKED</span></div>
-  <div class="chips" id="chips"></div>
-  <div class="bottom"><button type="button" class="conn" id="conn"><i></i><span id="connText">CONNECT</span></button></div>
+  <div class="inforow"><span id="acctName"></span><span id="userCount"></span></div>
+  <div class="linkline" id="linkline"><button type="button" class="arr" id="chPrev" tabindex="-1" aria-label="Previous channel">&#9664;</button><span id="linkText">NO CHANNELS</span><button type="button" class="arr" id="chNext" tabindex="-1" aria-label="Next channel">&#9654;</button></div>
+  <div class="chanrow"><button type="button" class="chanbtn" id="chanBtn" tabindex="-1"><small>CH</small><span id="chanText">CHANNELS</span></button></div>
+  <div class="bottom"><button type="button" class="conn" id="conn" tabindex="-1"><i></i><span id="connText">CONNECT</span></button></div>
 </div>
 
 <div class="fptt" id="fptt">PTT</div>
-<button class="gear" id="gear" type="button" aria-label="Settings">
+<button class="acctbtn" id="acctBtn" type="button" tabindex="-1" aria-label="Next account">
+  <svg viewBox="0 0 24 24"><defs><linearGradient id="acctGrad" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#0a9bff"/><stop offset="1" stop-color="#00008c"/></linearGradient></defs>
+    <circle cx="12" cy="12" r="12" fill="url(#acctGrad)"/><circle cx="12" cy="7.97" r="2.67" fill="#fff"/><path d="M6.66 18.66v-4.11a2.6 2.6 0 0 1 2.6-2.6h5.48a2.6 2.6 0 0 1 2.6 2.6v4.11z" fill="#fff"/></svg>
+  <b id="acctNum" hidden></b>
+</button>
+<button class="gear" id="gear" type="button" tabindex="-1" aria-label="Settings">
   <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.48.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.71 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"/></svg>
 </button>
 <div class="toast" id="toast"></div>
@@ -184,7 +215,7 @@
       <input id="nodeIn" inputmode="numeric" maxlength="7" placeholder="2000">
       <div class="opts3"><button type="button" id="nodeLink">Link</button><button type="button" id="nodeUnlink">Unlink</button><button type="button" id="nodeFav">&#9733; Save</button></div>
       <button type="button" class="wide" id="nodeAll">Unlink all (*76)</button>
-      <label>Favorites</label>
+      <label>Channels (this account)</label>
       <div id="favList"></div>
       <label for="dtmfIn">Send DTMF</label>
       <div class="row"><div><input id="dtmfIn" maxlength="32" placeholder="*327339" spellcheck="false" autocapitalize="characters"></div>
@@ -221,18 +252,59 @@
     <h3>HamVoIP account</h3>
     <label for="cfName">Name</label><input id="cfName" maxlength="40" placeholder="Home node">
     <div class="row">
-      <div><label for="cfHost">Node IP address / host</label><input id="cfHost" maxlength="253" required autocapitalize="off" spellcheck="false" placeholder="192.168.1.1"></div>
+      <div><label for="cfHost">External IP</label><input id="cfHost" maxlength="253" autocapitalize="off" spellcheck="false" placeholder="node.example.com"></div>
       <div style="flex:0 0 84px"><label for="cfPort">Port</label><input id="cfPort" inputmode="numeric" maxlength="5" placeholder="4569"></div>
     </div>
+    <div class="row">
+      <div><label for="cfIntHost">Internal IP</label><input id="cfIntHost" maxlength="253" autocapitalize="off" spellcheck="false" placeholder="192.168.1.1"></div>
+      <div style="flex:0 0 84px"><label for="cfIntPort">Port</label><input id="cfIntPort" inputmode="numeric" maxlength="5" placeholder="same"></div>
+    </div>
+    <p class="note">The external address is tried first; if it doesn't answer, the internal address is tried. Fill in either or both.</p>
     <div class="row">
       <div><label for="cfNode">Node number</label><input id="cfNode" maxlength="32" required autocapitalize="off" spellcheck="false" placeholder="12345"></div>
       <div><label for="cfCall">Callsign</label><input id="cfCall" maxlength="16" autocapitalize="characters" placeholder="N0CALL"></div>
     </div>
     <label for="cfUser">IAX username</label><input id="cfUser" maxlength="64" required autocapitalize="off" spellcheck="false" placeholder="iaxclient">
     <label for="cfPass">IAX password (secret)</label><input id="cfPass" type="password" maxlength="128" autocomplete="new-password">
+    <label for="cfVol">Receive volume (this account)</label>
+    <select id="cfVol"><option value="-2">&minus;2 (quieter)</option><option value="-1">&minus;1</option><option value="0">0 (normal)</option><option value="1">+1</option><option value="2">+2 (louder)</option></select>
     <label for="cfPtt">PTT signaling</label>
     <select id="cfPtt"><option value="key">Radio key / unkey (IAXRpt, DVSwitch Mobile)</option><option value="dtmf">DTMF *99 / # (phone mode)</option></select>
     <div class="btns"><button type="button" class="cancel" id="cfCancel">Cancel</button><button type="button" class="danger" id="cfDelete">Delete</button><button type="submit" class="save">Save &amp; connect</button></div>
+  </form>
+</div>
+
+<div class="modal" id="chanModal">
+  <form id="chanForm" autocomplete="off">
+    <div class="sethead"><button type="button" id="chanBack">&#8249; Back</button><h3 id="chanTitle">Channels</h3></div>
+    <div id="chanList"></div>
+    <button type="button" class="wide" id="chanAdd">+ Add channel</button>
+    <p class="note">Select a channel to link it; select the linked one again to unlink. Hold Select (or long-press) to edit or delete.</p>
+  </form>
+</div>
+
+<div class="modal" id="chanMenu">
+  <form id="chanMenuForm" autocomplete="off">
+    <h3 id="cmTitle">Channel</h3>
+    <div id="cmMain">
+      <button type="button" class="wide" id="cmEdit">Edit channel</button>
+      <button type="button" class="wide" id="cmDel">Delete</button>
+      <button type="button" class="wide" id="cmCancel">Cancel</button>
+    </div>
+    <div id="cmConfirm" hidden>
+      <p class="note" id="cmQ"></p>
+      <button type="button" class="wide danger" id="cmYes">Delete</button>
+      <button type="button" class="wide" id="cmNo">Cancel</button>
+    </div>
+  </form>
+</div>
+
+<div class="modal" id="chEdModal">
+  <form id="chEdForm" autocomplete="off">
+    <h3 id="chEdTitle">Add channel</h3>
+    <label for="chNode">AllStar node number</label><input id="chNode" inputmode="numeric" maxlength="7" placeholder="27339">
+    <label for="chName">Title</label><input id="chName" maxlength="16" placeholder="HUB">
+    <div class="btns"><button type="button" class="cancel" id="chEdCancel">Cancel</button><button type="submit" class="save">Save</button></div>
   </form>
 </div>
 
@@ -259,7 +331,6 @@
 
   const S = {
     accounts: load(K.acct, []), idx: Number(load(K.idx, 0)) || 0,
-    favorites: load(K.fav, []).map((f) => (typeof f === 'string' ? { id: f, name: '' } : f)).filter((f) => f && NODE_RE.test(f.id)),
     sel: 0, pendingLink: '', users: 0,
     links: load(K.links, []).filter((n) => NODE_RE.test(n)),
     radio: { state: 'idle', detail: '', tx: false, remoteKeyed: false },
@@ -275,9 +346,13 @@
   }
   const vibrate = (ms) => { if (navigator.vibrate) navigator.vibrate(ms); };
   const account = () => (S.accounts.length ? S.accounts[((S.idx % S.accounts.length) + S.accounts.length) % S.accounts.length] : null);
+  const acctLabel = (a) => a.name || a.host || a.intHost;
   const connected = () => S.radio.state === 'connected';
   const busy = () => S.radio.state === 'connected' || S.radio.state === 'connecting';
-  const favOf = (id) => S.favorites.find((f) => f.id === String(id));
+  // Channels belong to an account: [{ id: AllStar node number, name: title }].
+  const chans = () => { const a = account(); if (!a) return []; if (!Array.isArray(a.channels)) a.channels = []; return a.channels; };
+  const saveAccts = () => save(K.acct, S.accounts);
+  const favOf = (id) => chans().find((f) => f.id === String(id));
   const nodeName = (id) => { const f = favOf(id); return f && f.name ? f.name : 'Node ' + id; };
   const saveLinks = () => save(K.links, S.links);
 
@@ -286,8 +361,8 @@
     const a = account();
     if (!a) { toast('Add an account first'); openSettings('acct'); return; }
     const err = N.radioConnect(JSON.stringify({
-      host: a.host, port: Number(a.port) || 4569, node: a.node, username: a.username,
-      password: a.password || '', callerId: a.callerId || '', pttMode: a.pttMode || 'key',
+      host: a.host || '', port: Number(a.port) || 4569, intHost: a.intHost || '', intPort: Number(a.intPort) || Number(a.port) || 4569,
+      node: a.node, username: a.username, password: a.password || '', callerId: a.callerId || '', pttMode: a.pttMode || 'key', rxGain: Number(a.rxGain) || 0,
     }));
     if (err) { toast(err); return; }
     save(K.auto, true);
@@ -341,21 +416,33 @@
     S.links = []; saveLinks(); paint();
   }
 
-  // ---------- node chips + device navigation ----------
-  // Focus ring walked by Left/Right: saved nodes, then + Add, CONNECT and the settings gear.
-  const ring = () => S.favorites.map((f) => f.id).concat(['+add', '+conn', '+gear']);
+  // ---------- main screen navigation ----------
+  // Focus ring walked by Left/Right: channel line, CHANNEL list, CONNECT, the settings gear and the account button.
+  // While the channel line is highlighted, Left/Right step through channels instead.
+  const ring = () => ['+line', '+chan', '+conn', '+gear', '+acct'];
   const ringItem = () => ring()[S.sel] || '';
+  function selItem(item) { const i = ring().indexOf(item); if (i >= 0) S.sel = i; }
   function moveSel(dir) {
     const n = ring().length;
     S.sel = (S.sel + dir + n) % n;
     paint();
   }
+  function sideKey(dir) { if (ringItem() === '+line') stepChannel(dir); else moveSel(dir); }
+  // Up/Down jump between the screen's rows: account button (top), channel line, CHANNEL list, CONNECT / gear (bottom).
+  const ROWS = [['+acct'], ['+line'], ['+chan'], ['+conn', '+gear']];
+  function moveRow(dir) {
+    const item = ringItem();
+    const row = Math.max(0, ROWS.findIndex((r) => r.indexOf(item) >= 0));
+    selItem(ROWS[(row + dir + ROWS.length) % ROWS.length][0]);
+    paint();
+  }
   function activate() {
     const item = ringItem();
-    if (item === '+add') addNodePrompt();
+    if (item === '+line') tuneNow(true);
+    else if (item === '+chan') openChannels();
     else if (item === '+conn') toggleConnect();
     else if (item === '+gear') openSettings();
-    else if (item) selectNode(item);
+    else if (item === '+acct') cycleAccount(1);
   }
   // Select a node: link it (dropping any other link); select the linked node again to unlink.
   function selectNode(id) {
@@ -366,22 +453,140 @@
     if (busy()) { S.pendingLink = ''; disconnect(); toast('Disconnected'); } else connect();
     paint();
   }
-  function addNodePrompt() {
-    const id = (prompt('Add node number', '') || '').trim();
-    if (!id) return;
-    if (!NODE_RE.test(id)) { toast('Node must be 3-7 digits'); return; }
-    if (favOf(id)) { toast(id + ' is already saved'); return; }
-    const name = (prompt('Label for ' + id + ' (optional, e.g. HUB)', '') || '').trim().slice(0, 16);
-    S.favorites.push({ id: id, name: name }); save(K.fav, S.favorites);
-    S.sel = S.favorites.length - 1;
-    toast('\u2605 Saved ' + id);
+  // ---------- channels ----------
+  // Channel the line points at: the linked one, else where the arrows were last left.
+  function curChanIdx() {
+    const list = chans();
+    if (S.chanIdx == null || S.chanIdx >= list.length) {
+      const f = S.links[0] ? favOf(S.links[0]) : null;
+      S.chanIdx = f ? list.indexOf(f) : 0;
+    }
+    return S.chanIdx;
+  }
+  // Arrows step through channels; the shown channel links once the arrows rest (like a radio's channel knob).
+  const TUNE_MS = 1500;
+  let tuneTimer = 0;
+  function stepChannel(dir) {
+    const list = chans();
+    if (!list.length) { toast('No channels yet - open CHANNEL to add one'); return; }
+    S.chanIdx = (curChanIdx() + dir + list.length) % list.length;
+    clearTimeout(tuneTimer);
+    tuneTimer = setTimeout(() => { if (connected()) tuneNow(false); else { tuneTimer = 0; paint(); } }, TUNE_MS);
     paint();
   }
+  // Link the shown channel now. From Select: selecting the linked channel again unlinks it.
+  function tuneNow(toggle) {
+    clearTimeout(tuneTimer); tuneTimer = 0;
+    const f = chans()[curChanIdx()];
+    if (!f) { openChannels(); return; }
+    if (S.links.indexOf(f.id) >= 0) { if (toggle) selectNode(f.id); else paint(); return; }
+    linkNode(f.id);
+  }
+
+  function openChannels(focusIdx) {
+    if (!account()) { toast('Add an account first'); openSettings('acct'); return; }
+    paintChannels();
+    $('chanModal').classList.add('open');
+    kfReset();
+    const b = focusIdx != null ? $('chanList').children[focusIdx] : null;
+    if (b && b.tagName === 'BUTTON') { kfIdx = kfList().indexOf(b); kfShow(b); }
+  }
+  function closeChannels() { $('chanModal').classList.remove('open'); paint(); }
+  function paintChannels() {
+    const box = $('chanList'); box.innerHTML = '';
+    $('chanTitle').textContent = acctLabel(account()) + ' channels';
+    chans().forEach((f, i) => {
+      const on = S.links.indexOf(f.id) >= 0;
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'chrow' + (on ? ' on' : '');
+      [['n', String(i + 1)], ['t', f.name || 'Node ' + f.id], ['id', (on ? '\u25cf ' : '') + f.id]].forEach((c) => {
+        const sp = document.createElement('span'); sp.className = c[0]; sp.textContent = c[1]; b.appendChild(sp);
+      });
+      b._hold = () => openChanMenu(i);   // D-pad / Green: hold Select
+      let held = false;
+      bindLongPress(b, () => { held = true; vibrate(25); openChanMenu(i); });
+      b.onclick = () => { if (held) { held = false; return; } pickChannel(i); };
+      box.appendChild(b);
+    });
+    if (!chans().length) empty(box, 'No channels yet - add an AllStar node.');
+  }
+  function pickChannel(i) {
+    const f = chans()[i];
+    if (!f) return;
+    S.chanIdx = i;
+    clearTimeout(tuneTimer); tuneTimer = 0;
+    closeChannels();
+    selectNode(f.id);
+  }
+
+  let menuIdx = -1;
+  function openChanMenu(i) {
+    const f = chans()[i];
+    if (!f) return;
+    menuIdx = i;
+    $('cmTitle').textContent = 'CH ' + (i + 1) + ' \u00b7 ' + (f.name || f.id);
+    $('cmMain').hidden = false; $('cmConfirm').hidden = true;
+    $('chanModal').classList.remove('open');
+    $('chanMenu').classList.add('open');
+    kfReset();
+  }
+  function closeChanMenu() { $('chanMenu').classList.remove('open'); openChannels(menuIdx); }
+  function askDeleteChannel() {
+    const f = chans()[menuIdx];
+    if (!f) return;
+    $('cmQ').textContent = 'Delete channel ' + (menuIdx + 1) + ' (' + (f.name ? f.name + ', ' : '') + 'node ' + f.id + ')?';
+    $('cmMain').hidden = true; $('cmConfirm').hidden = false;
+    kfReset();
+    kfIdx = kfList().indexOf($('cmNo')); kfShow($('cmNo'));   // safe default: Cancel
+  }
+  function deleteChannel() {
+    const list = chans();
+    if (!list[menuIdx]) return;
+    const f = list.splice(menuIdx, 1)[0];
+    saveAccts();
+    if (S.chanIdx != null && S.chanIdx >= menuIdx) S.chanIdx = Math.max(0, S.chanIdx - 1);
+    toast('Deleted ' + (f.name || f.id));
+    $('chanMenu').classList.remove('open');
+    openChannels(Math.min(menuIdx, list.length - 1));
+    paint();
+  }
+
+  const chEd = { idx: -1, from: 'chan' };
+  function openChanEdit(i, presetId, from) {
+    chEd.idx = i; chEd.from = from || 'chan';
+    const f = i >= 0 ? chans()[i] : { id: presetId || '', name: '' };
+    $('chEdTitle').textContent = i >= 0 ? 'Edit channel ' + (i + 1) : 'Add channel';
+    $('chNode').value = f.id; $('chName').value = f.name || '';
+    closeSettings();
+    $('chanModal').classList.remove('open'); $('chanMenu').classList.remove('open');
+    $('chEdModal').classList.add('open');
+    kfReset();
+  }
+  function closeChanEdit(focusIdx) {
+    $('chEdModal').classList.remove('open');
+    if (chEd.from === 'nodes') openSettings('nodes');
+    else openChannels(focusIdx != null ? focusIdx : chEd.idx >= 0 ? chEd.idx : null);
+  }
+  function saveChanEdit(e) {
+    e.preventDefault();
+    const id = $('chNode').value.trim(), name = $('chName').value.trim().slice(0, 16);
+    if (!NODE_RE.test(id)) { toast('AllStar node number: 3-7 digits'); return; }
+    const list = chans(), dup = list.findIndex((f) => f.id === id);
+    if (dup >= 0 && dup !== chEd.idx) { toast('Node ' + id + ' is already channel ' + (dup + 1)); return; }
+    let i = chEd.idx;
+    if (i >= 0 && list[i]) list[i] = { id: id, name: name };
+    else { list.push({ id: id, name: name }); i = list.length - 1; }
+    saveAccts();
+    toast('Saved channel ' + (i + 1) + ': ' + (name || id));
+    closeChanEdit(i);
+    paint();
+  }
+
   function removeFavorite(id) {
-    const i = S.favorites.findIndex((f) => f.id === id);
-    if (i < 0 || !confirm('Remove node ' + id + '?')) return;
-    S.favorites.splice(i, 1); save(K.fav, S.favorites);
-    S.sel = Math.min(S.sel, ring().length - 1);
+    const list = chans(), i = list.findIndex((f) => f.id === id);
+    if (i < 0 || !confirm('Remove channel ' + (i + 1) + ' (node ' + id + ')?')) return;
+    list.splice(i, 1); saveAccts();
     paint(); paintNodes();
   }
 
@@ -399,17 +604,18 @@
     if (S.accounts.length < 2) { toast(S.accounts.length ? 'Only one account' : 'No accounts yet'); return; }
     S.idx = (S.idx + dir + S.accounts.length) % S.accounts.length;
     save(K.idx, S.idx);
+    // Links belong to the previous account's node.
+    S.links = []; S.pendingLink = ''; saveLinks();
+    S.chanIdx = null; clearTimeout(tuneTimer); tuneTimer = 0;
     const a = account();
-    toast('Account: ' + (a.name || a.host));
+    toast('Account: ' + acctLabel(a));
     if (busy()) connect(); else paint();
   }
   function addFavorite(id) {
+    if (!account()) { toast('Add an account first'); return; }
     if (!NODE_RE.test(id)) { toast('Enter a 3-7 digit node'); return; }
-    if (favOf(id)) { toast(nodeName(id) + ' is already a favorite'); return; }
-    const name = (prompt('Label for node ' + id + ' (optional)', '') || '').trim().slice(0, 16);
-    S.favorites.push({ id: id, name: name }); save(K.fav, S.favorites);
-    toast('\u2605 Saved ' + (name || id));
-    paint(); paintNodes();
+    if (favOf(id)) { toast(nodeName(id) + ' is already a channel'); return; }
+    openChanEdit(-1, id, 'nodes');
   }
 
   // ---------- screen ----------
@@ -437,33 +643,19 @@
     ledEls.forEach((b) => b.classList.toggle('on', Number(b.getAttribute('data-db')) <= db));
   }
 
-  function paintChips() {
-    const box = $('chips'); box.innerHTML = '';
-    S.favorites.forEach((f, i) => {
-      const c = document.createElement('div');
-      c.className = 'chip' + (S.links.indexOf(f.id) >= 0 ? ' on' : '') + (S.sel === i ? ' sel' : '');
-      const id = document.createElement('span'); id.textContent = f.id;
-      c.appendChild(id);
-      let held = false;
-      bindLongPress(c, () => { held = true; vibrate(25); removeFavorite(f.id); });
-      c.onclick = () => { if (held) { held = false; return; } S.sel = i; selectNode(f.id); };
-      box.appendChild(c);
-    });
-    const add = document.createElement('div');
-    add.className = 'chip add' + (ringItem() === '+add' ? ' sel' : '');
-    add.textContent = '+ ADD';
-    add.onclick = () => { S.sel = S.favorites.length; addNodePrompt(); };
-    box.appendChild(add);
-    const sel = box.children[S.sel];
-    if (sel) box.scrollLeft = Math.max(0, sel.offsetLeft - (box.clientWidth - sel.offsetWidth) / 2);
-  }
-
-  // Scrolling text for the linked node from the AllStarLink directory, e.g. "W2ECR East Coast HUB1 Wilmington, NC, USA on 27339".
-  function linkDescription(id) {
-    const desc = N.describeNode(id);
-    if (desc) return desc + ' on ' + id;
-    const f = favOf(id);
-    return 'LINKED ' + id + (f && f.name ? ' \u2022 ' + f.name.toUpperCase() : '');
+  function paintChan(tx) {
+    const list = chans();
+    // While the arrows are resting on a channel, follow the actual link.
+    if (!tuneTimer && S.links[0] && favOf(S.links[0])) S.chanIdx = list.indexOf(favOf(S.links[0]));
+    const i = curChanIdx(), f = list[i];
+    const shownId = f ? f.id : S.links[0] || '';
+    const linked = !!shownId && S.links.indexOf(shownId) >= 0;
+    const lt = $('linkText');
+    const text = f ? (f.name || f.id) : S.links[0] || 'NO CHANNELS';
+    if (lt.textContent !== text) lt.textContent = text;
+    $('linkline').className = 'linkline' + (tx ? ' tx' : linked ? ' linked' : '') + (ringItem() === '+line' ? ' sel' : '');
+    $('chanText').textContent = list.length ? (i + 1) + '/' + list.length : 'ADD';
+    $('chanBtn').className = 'chanbtn' + (ringItem() === '+chan' ? ' sel' : '');
   }
 
   function paint() {
@@ -472,30 +664,27 @@
     const tx = pttHeld || r.tx;
     $('call').textContent = a ? (a.callerId || a.name || 'NODE ' + a.node) : 'OMNILINK';
     $('statusText').textContent = !a ? 'No account'
-      : r.state === 'connected' ? 'Connected \u00b7 ' + a.node + (S.users ? ' \u00b7 ' + S.users + (S.users === 1 ? ' user' : ' users') : '')
+      : r.state === 'connected' ? 'Connected \u00b7 ' + a.node
       : r.state === 'connecting' ? (r.detail || 'Connecting\u2026')
       : r.state === 'failed' ? (r.detail || 'Connection failed')
       : 'Disconnected';
     $('status').className = 'status' + (r.state === 'connected' ? ' ok' : r.state === 'failed' ? ' err' : '');
-    const ll = $('linkline'), lt = $('linkText');
-    const linked = S.links.length && !tx;
-    const text = tx ? 'TRANSMITTING' : linked ? linkDescription(S.links[0]) : S.pendingLink ? 'LINKING ' + S.pendingLink : 'NOT LINKED';
-    if (lt.textContent !== text) {
-      lt.textContent = text;
-      // Keep the scroll speed readable regardless of description length.
-      const secs = Math.max(8, Math.round(text.length * 0.35)) + 's';
-      lt.style.webkitAnimationDuration = secs; lt.style.animationDuration = secs;
-    }
-    ll.className = 'linkline' + (tx ? ' tx' : linked ? ' linked scroll' : '');
+    $('acctName').textContent = a ? acctLabel(a) : '';
+    $('userCount').textContent = r.state === 'connected' && S.users ? S.users + ' online' : '';
     $('conn').className = 'conn' + (r.state === 'connected' ? ' live' : r.state === 'connecting' ? ' busy' : '') + (ringItem() === '+conn' ? ' sel' : '');
     $('connText').textContent = r.state === 'connected' ? 'DISCONNECT' : r.state === 'connecting' ? 'CONNECTING' : 'CONNECT';
     $('gear').classList.toggle('sel', ringItem() === '+gear');
-    paintChips();
+    $('acctBtn').classList.toggle('sel', ringItem() === '+acct');
+    $('acctBtn').setAttribute('aria-label', a ? 'Account: ' + acctLabel(a) + ' \u2013 tap for next' : 'No accounts');
+    $('acctNum').hidden = S.accounts.length < 2;
+    $('acctNum').textContent = S.accounts.length ? String(S.accounts.indexOf(a) + 1) : '';
+    paintChan(tx);
     applyFp();
   }
   setInterval(() => {
     $('linkline').classList.toggle('rx', !(pttHeld || S.radio.tx) && (S.radio.remoteKeyed || Date.now() - S.lastRx < 400));
   }, 150);
+
 
   // Called by the native app.
   window.HT = {
@@ -527,12 +716,14 @@
     onDirectory() { $('linkText').textContent = ''; paint(); },
     onButton(type, code, label) { buttonEvent(type === 'down', code, label); },
     openSettings() { if ($('setModal').classList.contains('open')) closeSettings(); else openSettings(); },
+    // Device Back key: returns true when it closed/stepped back a dialog, false to let the app go to the background.
+    back() { if (!modalOpen()) return false; modalBack(); return true; },
   };
 
   // ---------- button mapping (hardware keys, OEM PTT intents, Bluetooth buttons) ----------
   const ACTIONS = [['ptt', 'PTT (hold)'], ['up', 'Up \u2013 previous account'], ['down', 'Down \u2013 next account'],
-    ['left', 'Left \u2013 previous node'], ['right', 'Right \u2013 next node'], ['green', 'Green / Select \u2013 link selected node'], ['red', 'Red \u2013 unlink / disconnect']];
-  const ACTION_FN = { up: () => cycleAccount(-1), down: () => cycleAccount(1), left: () => moveSel(-1), right: () => moveSel(1), green: greenPress, red: redPress };
+    ['left', 'Left \u2013 previous channel / move'], ['right', 'Right \u2013 next channel / move'], ['green', 'Green / Select \u2013 select highlighted item'], ['red', 'Red \u2013 unlink / disconnect']];
+  const ACTION_FN = { up: () => cycleAccount(-1), down: () => cycleAccount(1), left: () => sideKey(-1), right: () => sideKey(1), green: greenPress, red: redPress };
   const bt = { learning: null, map: load(K.map, {}) };
   const typing = (e) => e.target && e.target.closest && e.target.closest('input, textarea, select');
   const keyAction = (code) => Object.keys(bt.map).find((a) => { const b = bt.map[a]; return b && b.codes && b.codes.indexOf(code) >= 0; });
@@ -547,8 +738,12 @@
     const name = (ACTIONS.find((x) => x[0] === action) || [0, action])[1];
     toast(binding ? name + ': ' + binding.label : name + ': cleared');
   }
-  function press(action) { if (action === 'ptt') pttDown(); else if (ACTION_FN[action]) ACTION_FN[action](); }
-  function release(action) { if (action === 'ptt') pttUp(); }
+  function press(action) {
+    if (action === 'ptt') { pttDown(); return; }
+    if (modalOpen() && MODAL_FN[action]) { MODAL_FN[action](); return; }
+    if (ACTION_FN[action]) ACTION_FN[action]();
+  }
+  function release(action) { if (action === 'ptt') pttUp(); else if (action === 'green') kfSelectUp(); }
   // One entry point for native radio buttons/OEM intents (HT.onButton) and desktop keyboards.
   function buttonEvent(down, code, label) {
     if (!code) return false;
@@ -563,17 +758,166 @@
   }
   const domCode = (e) => e.code || e.key || e.keyIdentifier || (e.keyCode ? 'Key' + e.keyCode : '');
   const modalOpen = () => !!document.querySelector('.modal.open');
-  // Radio D-pad (unmapped): Left/Right walk the node row, Select/Enter activates.
+
+  // ---------- dialog navigation (radio D-pad / mapped buttons) ----------
+  // Dialogs get an app-drawn highlight too. A field is only DOM-focused (which pops the on-screen keyboard) on Select.
+  let kfEl = null, kfIdx = 0, kfEditing = false;
+  function kfList() {
+    const m = document.querySelector('.modal.open');
+    if (!m) return [];
+    return Array.prototype.filter.call(m.querySelectorAll('button, input, select'),
+      (el) => !el.disabled && el.offsetParent !== null && getComputedStyle(el).visibility !== 'hidden');
+  }
+  function kfShow(el) {
+    if (kfEl && kfEl !== el) kfEl.classList.remove('kf');
+    kfEl = el;
+    if (!el) return;
+    el.classList.add('kf');
+    if (el.scrollIntoViewIfNeeded) el.scrollIntoViewIfNeeded(false); else el.scrollIntoView(false);
+  }
+  // Index of the highlighted control; if a repaint replaced it, the control now at the same position.
+  function kfCurrent(list) {
+    const i = list.indexOf(kfEl);
+    return i >= 0 ? i : Math.max(0, Math.min(kfIdx, list.length - 1));
+  }
+  function kfReset() {
+    const a = document.activeElement;
+    if (a && a !== document.body && a.blur) a.blur();
+    kfIdx = 0; kfEditing = false;
+    // Start on the dialog's first real item, not the Back / × header buttons.
+    const list = kfList();
+    const first = list.filter((el) => !el.closest('.sethead'))[0] || list[0] || null;
+    kfIdx = Math.max(0, list.indexOf(first));
+    kfShow(first);
+  }
+  function kfMove(dir) {
+    const list = kfList();
+    if (!list.length) return;
+    let i = kfCurrent(list);
+    if (list[i] === kfEl) i = (i + dir + list.length) % list.length;
+    kfIdx = i; kfShow(list[i]);
+  }
+  function kfSide(dir) {
+    const el = kfEl;
+    if (el && el.tagName === 'SELECT' && kfList().indexOf(el) >= 0) {
+      const n = el.options.length;
+      el.selectedIndex = (el.selectedIndex + dir + n) % n;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    } else kfMove(dir);
+  }
+  // Select on a control with a hold action (channel rows): short press = click, hold = el._hold().
+  const HOLD_MS = 600;
+  let kfHold = null;
+  function kfSelectDown() {
+    const list = kfList();
+    if (!list.length) return;
+    kfIdx = kfCurrent(list);
+    const el = list[kfIdx];
+    if (!el._hold) { kfActivate(); return; }
+    if (kfHold) return;
+    kfShow(el);
+    const h = { el: el, fired: false };
+    h.timer = setTimeout(() => { h.fired = true; vibrate(25); el._hold(); }, HOLD_MS);
+    kfHold = h;
+  }
+  function kfSelectUp() {
+    const h = kfHold;
+    if (!h) return;
+    kfHold = null;
+    clearTimeout(h.timer);
+    if (!h.fired && document.body.contains(h.el)) h.el.click();
+  }
+  // A held key repeats; treat the first repeat as the hold (also covers devices that report long-press quickly).
+  function kfHoldFire() {
+    const h = kfHold;
+    if (!h || h.fired) return;
+    clearTimeout(h.timer);
+    h.fired = true; vibrate(25); h.el._hold();
+  }
+  function kfActivate() {
+    const list = kfList();
+    if (!list.length) return;
+    kfIdx = kfCurrent(list);
+    const el = list[kfIdx];
+    kfShow(el);
+    if (el.tagName === 'SELECT') kfSide(1);
+    else if (el.tagName === 'INPUT' && el.type !== 'checkbox') { kfEditing = true; el.focus(); }
+    else el.click();
+  }
+  // Back / Red: finish editing a field, then step back through the dialogs.
+  function modalBack() {
+    const a = document.activeElement;
+    if (a && a !== document.body && a.closest && a.closest('.modal')) { a.blur(); kfEditing = false; kfShow(a); return; }
+    const open = (document.querySelector('.modal.open') || {}).id;
+    if (open === 'credModal') $('cfCancel').click();
+    else if (open === 'chEdModal') closeChanEdit();
+    else if (open === 'chanMenu') closeChanMenu();
+    else if (open === 'chanModal') closeChannels();
+    else if ($('setBack').style.visibility === 'visible') showView('menu');
+    else closeSettings();
+  }
+  const MODAL_FN = { up: () => kfMove(-1), down: () => kfMove(1), left: () => kfSide(-1), right: () => kfSide(1), green: kfSelectDown, red: modalBack };
+  // List repaints (e.g. Accounts after "Use") replace the highlighted button; re-highlight the same position.
+  if (window.MutationObserver) {
+    const mo = new MutationObserver(() => {
+      if (kfEl && !document.body.contains(kfEl) && modalOpen()) { const l = kfList(); kfShow(l[kfCurrent(l)] || null); }
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.modal'), (m) => mo.observe(m, { childList: true, subtree: true }));
+  }
+  // Radio D-pad (unmapped): Left/Right walk the focus ring, Up/Down jump between rows, Select/Enter activates.
   const NAV = { 37: -1, 39: 1 };
+  const ROW = { 38: -1, 40: 1 };
+  let keysDown = {};
+  window.addEventListener('blur', () => { keysDown = {}; });
   document.addEventListener('keydown', (e) => {
-    if (typing(e) || e.repeat) return;
+    if (typing(e)) {
+      // Editing a field picked with the D-pad: the keyboard's Enter (or Up/Down) finishes editing instead of submitting.
+      if (kfEditing && (e.keyCode === 13 || ROW[e.keyCode])) {
+        e.preventDefault();
+        e.target.blur(); kfEditing = false; kfShow(e.target);
+        if (ROW[e.keyCode]) kfMove(ROW[e.keyCode]);
+      }
+      return;
+    }
+    // The app owns the highlight; stop the WebView moving its own focus between buttons (and popping the keyboard).
+    const navKey = NAV[e.keyCode] || ROW[e.keyCode] || e.keyCode === 13 || e.keyCode === 23;
+    if (navKey) e.preventDefault();
+    // Chrome 49 (the radio's WebView) sends a held key as plain repeated keydowns without e.repeat; track held keys ourselves.
+    const repeat = e.repeat || !!keysDown[e.keyCode];
+    keysDown[e.keyCode] = true;
+    if (repeat) {
+      if (kfHold && (e.keyCode === 13 || e.keyCode === 23)) kfHoldFire();
+      else if (modalOpen() && ROW[e.keyCode]) kfMove(ROW[e.keyCode]);
+      return;
+    }
     if (buttonEvent(true, domCode(e), 'Key ' + domCode(e))) { e.preventDefault(); e.stopImmediatePropagation(); return; }
-    if (modalOpen()) return;
-    if (NAV[e.keyCode]) { e.preventDefault(); moveSel(NAV[e.keyCode]); }
-    else if (e.keyCode === 13 || e.keyCode === 23) { e.preventDefault(); activate(); }
+    if (modalOpen()) {
+      if (ROW[e.keyCode]) kfMove(ROW[e.keyCode]);
+      else if (NAV[e.keyCode]) kfSide(NAV[e.keyCode]);
+      else if (e.keyCode === 13 || e.keyCode === 23) kfSelectDown();
+      return;
+    }
+    if (NAV[e.keyCode]) sideKey(NAV[e.keyCode]);
+    else if (ROW[e.keyCode]) moveRow(ROW[e.keyCode]);
+    else if (e.keyCode === 13 || e.keyCode === 23) activate();
   }, true);
+  // Never leave DOM focus (and the WebView's focus ring) on a radio-screen button; in dialogs, keep the highlight on the focused field.
+  document.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (!t.closest('.modal')) { if (t.blur) t.blur(); } else if (t.matches && t.matches('input, select, button')) kfShow(t);
+  }, true);
+  // The on-screen keyboard shrinks the page; keep the field being typed in (and its label) visible above it.
+  window.addEventListener('resize', () => {
+    const a = document.activeElement;
+    if (!a || !a.closest || !a.closest('.modal') || a.tagName !== 'INPUT') return;
+    const lbl = a.previousElementSibling;
+    (lbl && lbl.tagName === 'LABEL' ? lbl : a).scrollIntoView(true);
+  });
   document.addEventListener('keyup', (e) => {
+    delete keysDown[e.keyCode];
     if (typing(e)) return;
+    if ((e.keyCode === 13 || e.keyCode === 23) && kfHold) { e.preventDefault(); kfSelectUp(); return; }
     if (buttonEvent(false, domCode(e))) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
 
@@ -648,8 +992,9 @@
     if (v === 'bt') { paintBt(); $('btAudio').checked = N.isBtAudio(); }
     if (v === 'fptt') { $('fpOn').checked = fp.on; $('fpSize').value = fp.size; }
     if (v === 'menu') $('verNote').textContent = 'OmniLink HT ' + N.getVersion();
+    if ($('setModal').classList.contains('open')) kfReset();
   }
-  function openSettings(v) { pttUp(); showView(v || 'menu'); $('setModal').classList.add('open'); }
+  function openSettings(v) { pttUp(); showView(v || 'menu'); $('setModal').classList.add('open'); kfReset(); }
   function closeSettings() { bt.learning = null; $('setModal').classList.remove('open'); }
 
   function row(title, sub, buttons) {
@@ -672,8 +1017,11 @@
     const cur = account();
     S.accounts.forEach((a, i) => {
       const live = a === cur && busy();
-      box.appendChild(row((a.name || a.host) + (a === cur ? '  \u25cf' : ''),
-        (a.callerId ? a.callerId + ' \u00b7 ' : '') + a.username + '@' + a.host + ':' + (a.port || 4569) + ' \u00b7 node ' + a.node,
+      const addrs = [a.host ? 'ext ' + a.host + ':' + (a.port || 4569) : '', a.intHost ? 'int ' + a.intHost + ':' + (a.intPort || a.port || 4569) : '']
+        .filter(Boolean).join(' \u00b7 ');
+      box.appendChild(row(acctLabel(a) + (a === cur ? '  \u25cf' : ''),
+        (a.callerId ? a.callerId + ' \u00b7 ' : '') + a.username + ' \u00b7 node ' + a.node + ' \u00b7 ' + addrs
+          + (Number(a.rxGain) ? ' \u00b7 vol ' + (a.rxGain > 0 ? '+' : '\u2212') + Math.abs(a.rxGain) : ''),
         [[a === cur ? (live ? 'Active' : 'Use') : 'Use', 'use', () => { S.idx = i; save(K.idx, i); connect(); paintAccts(); }],
          ['Edit', '', () => openCreds(i)]]));
     });
@@ -684,10 +1032,10 @@
 
   function paintNodes() {
     const box = $('favList'); box.innerHTML = '';
-    S.favorites.forEach((f, i) => box.appendChild(row(nodeName(f.id) + (S.links.indexOf(f.id) >= 0 ? '  \u25cf' : ''), 'Node ' + f.id,
+    chans().forEach((f, i) => box.appendChild(row((i + 1) + '  ' + nodeName(f.id) + (S.links.indexOf(f.id) >= 0 ? '  \u25cf' : ''), 'Node ' + f.id,
       [['Link', 'use', () => { linkNode(f.id); paintNodes(); }],
        ['\u2715', '', () => removeFavorite(f.id)]])));
-    if (!S.favorites.length) empty(box, 'No favorites yet.');
+    if (!chans().length) empty(box, 'No channels yet for this account.');
     const mbox = $('macroList'); mbox.innerHTML = '';
     const macros = load(K.dtmf, []);
     macros.forEach((m, i) => mbox.appendChild(row(m.label || m.code, m.code,
@@ -714,15 +1062,19 @@
     $('cfName').value = a.name || '';
     $('cfHost').value = a.host || '';
     $('cfPort').value = a.port || '';
+    $('cfIntHost').value = a.intHost || '';
+    $('cfIntPort').value = a.intPort || '';
     $('cfNode').value = a.node || '';
     $('cfCall').value = a.callerId || '';
     $('cfUser').value = a.username || '';
     $('cfPass').value = '';
     $('cfPass').placeholder = i >= 0 ? 'leave blank to keep current' : '';
     $('cfPtt').value = a.pttMode || 'key';
+    $('cfVol').value = String(a.rxGain || 0);
     $('cfDelete').hidden = i < 0;
     closeSettings();
     $('credModal').classList.add('open');
+    kfReset();
   }
   function closeCreds() { $('cfPass').value = ''; $('credModal').classList.remove('open'); }
   function saveCreds(e) {
@@ -730,28 +1082,35 @@
     const prev = S.editIdx >= 0 ? S.accounts[S.editIdx] : {};
     const host = $('cfHost').value.trim();
     const port = $('cfPort').value.trim() || '4569';
+    const intHost = $('cfIntHost').value.trim();
+    const intPort = $('cfIntPort').value.trim() || port;
     const node = $('cfNode').value.trim();
     const username = $('cfUser').value.trim();
     const password = $('cfPass').value || prev.password || '';
-    if (!HOST_RE.test(host)) { toast('Enter the node IP address or hostname'); return; }
-    if (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535) { toast('Port must be 1-65535'); return; }
+    const portOk = (p) => /^\d{1,5}$/.test(p) && Number(p) >= 1 && Number(p) <= 65535;
+    if (!host && !intHost) { toast('Enter an external or internal IP address / hostname'); return; }
+    if (host && !HOST_RE.test(host)) { toast('Enter a valid external IP address or hostname'); return; }
+    if (intHost && !HOST_RE.test(intHost)) { toast('Enter a valid internal IP address or hostname'); return; }
+    if (!portOk(port) || !portOk(intPort)) { toast('Port must be 1-65535'); return; }
     if (!CALLED_RE.test(node)) { toast('Enter the node number'); return; }
     if (!username) { toast('Enter the IAX username'); return; }
     if (!password) { toast('Enter the IAX password'); return; }
-    const acct = { name: $('cfName').value.trim(), host: host, port: Number(port), node: node, username: username, password: password,
-      callerId: $('cfCall').value.trim().toUpperCase(), pttMode: $('cfPtt').value === 'dtmf' ? 'dtmf' : 'key' };
+    const acct = { name: $('cfName').value.trim(), host: host, port: Number(port), intHost: intHost, intPort: intHost ? Number(intPort) : '',
+      node: node, username: username, password: password, channels: Array.isArray(prev.channels) ? prev.channels : [],
+      callerId: $('cfCall').value.trim().toUpperCase(), pttMode: $('cfPtt').value === 'dtmf' ? 'dtmf' : 'key',
+      rxGain: Math.max(-2, Math.min(2, Number($('cfVol').value) || 0)) };
     if (S.editIdx >= 0) S.accounts[S.editIdx] = acct; else S.accounts.push(acct);
     S.idx = S.editIdx >= 0 ? S.editIdx : S.accounts.length - 1;
     save(K.acct, S.accounts); save(K.idx, S.idx);
     closeCreds();
-    toast('Saved - connecting to ' + host);
+    toast('Saved - connecting to ' + (host || intHost));
     connect();
     paint();
   }
   function deleteCreds() {
     const i = S.editIdx;
     if (i < 0) return;
-    if (!confirm('Delete account ' + (S.accounts[i].name || S.accounts[i].host) + '?')) return;
+    if (!confirm('Delete account ' + acctLabel(S.accounts[i]) + '?')) return;
     const wasCurrent = account() === S.accounts[i];
     S.accounts.splice(i, 1);
     if (S.idx >= S.accounts.length) S.idx = 0;
@@ -761,7 +1120,12 @@
   }
 
   // ---------- wiring ----------
-  $('gear').onclick = () => openSettings();
+  $('gear').onclick = () => { selItem('+gear'); paint(); openSettings(); };
+  $('acctBtn').onclick = () => {
+    selItem('+acct');
+    if (S.accounts.length) cycleAccount(1); else openSettings('acct');
+    paint();
+  };
   Array.prototype.forEach.call(document.querySelectorAll('#view-menu [data-view]'), (el) => { el.onclick = () => showView(el.dataset.view); });
   $('advBtn').onclick = () => { closeSettings(); N.openAdvanced(); };
   $('btAdv').onclick = () => { closeSettings(); N.openAdvanced(); };
@@ -819,13 +1183,35 @@
     save(K.acct, S.accounts);
   }
   save('olht.presetVer', PRESET_VER);
-  // Starter nodes, added once; later additions come from + ADD.
+  // Starter nodes, added once. Before channels moved onto accounts, saved nodes were one shared list.
+  const legacyFavs = load(K.fav, []).map((f) => (typeof f === 'string' ? { id: f, name: '' } : f)).filter((f) => f && NODE_RE.test(f.id));
   if (Number(load('olht.nodeSeed', 0)) < 1) {
-    [{ id: '27339', name: 'HUB' }, { id: '2439', name: '' }].forEach((f) => { if (!favOf(f.id)) S.favorites.push(f); });
-    save(K.fav, S.favorites); save('olht.nodeSeed', 1);
+    [{ id: '27339', name: 'East Coast Ref' }, { id: '2439', name: '' }].forEach((f) => { if (!legacyFavs.some((x) => x.id === f.id)) legacyFavs.push(f); });
+    save(K.fav, legacyFavs); save('olht.nodeSeed', 1);
   }
-  $('conn').onclick = () => { S.sel = S.favorites.length + 1; toggleConnect(); };
-  $('statusGear').addEventListener('click', () => openSettings());
+  // Accounts saved before per-account channels start with a copy of that shared list.
+  if (S.accounts.some((a) => !Array.isArray(a.channels))) {
+    S.accounts.forEach((a) => { if (!Array.isArray(a.channels)) a.channels = legacyFavs.map((f) => ({ id: f.id, name: f.name || '' })); });
+    saveAccts();
+  }
+  $('conn').onclick = () => { selItem('+conn'); toggleConnect(); paint(); };
+  $('chPrev').onclick = () => { selItem('+line'); stepChannel(-1); };
+  $('chNext').onclick = () => { selItem('+line'); stepChannel(1); };
+  $('chanBtn').onclick = () => { selItem('+chan'); paint(); openChannels(); };
+  $('chanBack').onclick = closeChannels;
+  $('chanAdd').onclick = () => openChanEdit(-1, '', 'chan');
+  $('chanForm').addEventListener('submit', (e) => e.preventDefault());
+  $('chanModal').addEventListener('click', (e) => { if (e.target === $('chanModal')) closeChannels(); });
+  $('cmEdit').onclick = () => openChanEdit(menuIdx, '', 'chan');
+  $('cmDel').onclick = askDeleteChannel;
+  $('cmCancel').onclick = closeChanMenu;
+  $('cmYes').onclick = deleteChannel;
+  $('cmNo').onclick = closeChanMenu;
+  $('chanMenuForm').addEventListener('submit', (e) => e.preventDefault());
+  $('chanMenu').addEventListener('click', (e) => { if (e.target === $('chanMenu')) closeChanMenu(); });
+  $('chEdCancel').onclick = () => closeChanEdit();
+  $('chEdForm').addEventListener('submit', saveChanEdit);
+  $('chEdModal').addEventListener('click', (e) => { if (e.target === $('chEdModal')) closeChanEdit(); });
   try { S.radio = JSON.parse(N.radioState()) || S.radio; } catch (e) { /* idle */ }
   paint();
   if (!S.accounts.length) setTimeout(() => openSettings('acct'), 400);

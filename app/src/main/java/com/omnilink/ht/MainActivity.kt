@@ -67,7 +67,15 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                moveTaskToBack(true)
+                val wv = webView
+                if (wv == null) {
+                    moveTaskToBack(true)
+                    return
+                }
+                // Let the page close an open dialog first; otherwise keep running in the background.
+                wv.evaluateJavascript("!!(window.HT&&HT.back&&HT.back())") { handled ->
+                    if (handled != "true") moveTaskToBack(true)
+                }
             }
         })
 

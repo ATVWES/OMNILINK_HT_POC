@@ -8,6 +8,10 @@ This guide covers:
 - Making OmniLink HT start at boot and keep an icon on the home screen.
 - First-time setup.
 
+### Download
+
+**[⬇ Download OmniLinkHT-debug.apk (v1.1.0, for the KSUN ZL10)](https://github.com/ATVWES/OMNILINK_HT_POC/raw/main/releases/OmniLinkHT-debug.apk)**. It is also attached to the latest [GitHub release](https://github.com/ATVWES/OMNILINK_HT_POC/releases/latest). Install it with `adb install -r OmniLinkHT-debug.apk` (section 3). `-r` keeps your saved accounts and channels.
+
 ### Radio this was tested on
 
 | Item | Value |
@@ -20,6 +24,7 @@ This guide covers:
 | Home screen | Launcher3 (`com.android.launcher3`) |
 | Factory PoC app | Zello 5.7.0 (`com.loudtalks`), a privileged system app that auto-starts at boot |
 | PTT key | `KEYCODE_DTT_PTT` (261), scan code 216 |
+| Cellular (LTE) | FDD B1/B3/B5, TDD B38/B39/B40/B41. In the US only **B5 (AT&T 850 MHz)** applies, so a US SIM (e.g. Simbase, APN `simbase`) only works where AT&T band 5 is in range. Otherwise use Wi-Fi or a phone hotspot. |
 
 ---
 
@@ -123,9 +128,12 @@ The output should show `com.omnilink.ht/.MainActivity`.
 
 | Control | What it does |
 |---|---|
-| **⚙ (bottom-right), or the ⚙ next to the status line** | Opens Settings |
-| **D-pad Left / Right** | Moves through the node buttons, **+ ADD**, **CONNECT** and ⚙ |
-| **Select / OK** | Activates the highlighted item |
+| **⚙ (bottom-right)** | Opens Settings |
+| **Account button (top-right)** | Switches to the next account. The badge shows which account is active. |
+| **D-pad Left / Right** | On the channel line (`◀ TITLE ▶`): steps through the account's channels. Elsewhere: moves the highlight through **CH**, **CONNECT**, ⚙ and the account button. |
+| **D-pad Up / Down** | Jumps between rows: account button (top), channel line, **CH** button, **CONNECT** / ⚙ (bottom) |
+| **Select / OK** | Activates the highlighted item (cyan ring). On the channel line it links the shown channel, or unlinks it if it is already linked. |
+| **In Settings and the account editor** | Up / Down move the cyan highlight. Select presses a button, ticks a box, or opens the keyboard on a field. The keyboard's ↵ (or Up / Down) finishes the field. Left / Right change a dropdown. **Back** (or a mapped Red) closes the keyboard, then steps back. |
 | **PTT** | Talk, once it is mapped (step 3 below) |
 | **Device volume keys** | Listening volume |
 
@@ -134,26 +142,28 @@ The output should show `com.omnilink.ht/.MainActivity`.
 
    | Field | This station |
    |---|---|
-   | Node IP address / host | Your node's address, for example `192.168.1.1` |
+   | External IP | Your node's public address or DNS name. Tried first. |
    | Port | `4570` |
+   | Internal IP | Your node's LAN address, for example `192.168.1.1`. Tried if the external address doesn't answer. Its port defaults to the external port. |
    | Node number | Your node, for example `1999` |
    | IAX username / password | The user and secret from the node's `iax.conf` |
    | Callsign | `KJ5SNL` (shown in the stencil header) |
+   | Receive volume | `0`. Use −2 … +2 (5 dB per step) to even out accounts, for example a loud AllStar hub vs. a quieter GMRS hub. Left / Right changes it. |
    | PTT signaling | **Radio key / unkey** (DVSwitch Mobile / IAXRpt style) |
 
-   Then **Save & connect**. The status line turns green: `Connected · 1999 · 120 users`.
+   Then **Save & connect**. The status line turns green: `Connected · 1999`. Below the level meter, the account name shows on the left and the node's user count on the right (for example `120 online`). You only need one of the two addresses.
 
-2. **Link nodes:** use the node buttons along the bottom.
-   - Starter nodes **27339** and **2439** are already there.
-   - **+ ADD** saves a new node number.
-   - Selecting a node links it and drops any other link, so there is only one link at a time.
-   - Selecting the linked node again unlinks it.
-   - Long-press a node button to delete it.
-   - While linked, the scrolling line shows the node's directory entry, for example *"W2ECR East Coast HUB1 Wilmington, NC, USA on 27339"*.
+2. **Channels:** each account has its own channel list (AllStar node number + title), so switching accounts switches channels.
+   - The channel line shows the channel's title between ◀ ▶ arrows: green when linked, cyan when not, red while transmitting.
+   - Step with the arrows (or Left / Right while the line is highlighted). Rest on a channel for 1.5 seconds while connected and it links, dropping any other link, so there is only one link at a time.
+   - Select on the line links the shown channel right away; select the linked channel again to unlink it.
+   - The **CH 3/15** button opens the full list. Select a channel to link it. **+ Add channel** asks for the AllStar node number and a title.
+   - Hold Select (or long-press) on a channel for **Edit channel / Delete**. Delete asks again, with **Cancel** highlighted.
+   - Accounts saved before channels existed start with the old shared node list.
 
 3. **Map the PTT key:** **Settings → Buttons & Bluetooth → PTT → Assign**, then press the radio's PTT. The same screen maps:
    - Up / Down: switch account
-   - Left / Right: move between nodes
+   - Left / Right: previous / next channel (or move the highlight)
    - Green: select
    - Red: unlink / disconnect
 
@@ -183,15 +193,14 @@ The output should show `com.omnilink.ht/.MainActivity`.
   ```
 - **Call tokens:** the app supports IAX call tokens, so `requirecalltoken=yes` on the node is fine.
 - **Away from home:** forward **UDP 4570** (your IAX port) on the router to the node.
-- **Home Wi-Fi:** on some home Wi-Fi networks (for example behind a Wi-Fi extender) the radio **cannot reach the node's public IP**, because that network won't loop back to the home's own public address. Use the node's LAN address (for example `192.168.1.1`) there.
-  - **Tip:** create two accounts, *Home (LAN)* and *Away (WAN)*, and switch with Up / Down.
-- **Node descriptions:** the scrolling descriptions come from the public AllStarLink node list (`allmondb.allstarlink.org`). It is downloaded about once a week and kept on the radio. This is the only connection the app makes other than to your node.
+- **Home Wi-Fi:** on some home Wi-Fi networks (for example behind a Wi-Fi extender) the radio **cannot reach the node's public IP**, because that network won't loop back to the home's own public address. Put the node's LAN address (for example `192.168.1.1`) in the account's **Internal** field. The app tries the external address first and switches to the internal one after about 6 seconds with no answer. Auto-reconnects follow the same order.
+- **Node directory:** the app downloads the public AllStarLink node list (`allmondb.allstarlink.org`) about once a week and keeps it on the radio. This is the only connection the app makes other than to your node.
 
 ## 8. Troubleshooting
 
 | Symptom | What to check |
 |---|---|
-| `No answer from <ip>:<port>` | Wrong port (this node uses **4570**, not 4569). On home Wi-Fi, use the LAN IP. Make sure UDP is forwarded on the router. |
+| `No answer from <ip>:<port>` | Wrong port (this node uses **4570**, not 4569). On home Wi-Fi, fill in the account's **Internal** address. Make sure UDP is forwarded on the router. |
 | `Rejected: ...` | IAX username or secret doesn't match `iax.conf`, or the user's context is wrong. |
 | PTT does nothing | Map it under **Settings → Buttons & Bluetooth**. Make sure Zello is removed (section 4). |
 | No receive audio | Raise the volume with the device volume keys. Check **Audio & advanced → Loudspeaker**. |

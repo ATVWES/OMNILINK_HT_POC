@@ -35,8 +35,15 @@ object RadioEngine : IaxClient.Listener {
     private val main = Handler(Looper.getMainLooper())
     private val client = IaxClient(this)
 
-    private var account: IaxClient.Account? = null
+    /** One address to reach the node; an account may have an external and an internal (LAN) route. */
+    private class Route(val label: String, val account: IaxClient.Account)
+
+    private var routes: List<Route> = emptyList()
+    private var routeIdx = 0
+    private val account: IaxClient.Account? get() = routes.getOrNull(routeIdx)?.account
     private var dtmfPtt = false
+    /** Per-account receive volume trim (account setting -2..+2, RX_STEP_DB each). */
+    @Volatile private var rxGain = 1f
     private var wanted = false
     private var retry = 0
     private var state = IaxClient.State.IDLE
@@ -68,21 +75,35 @@ object RadioEngine : IaxClient.Listener {
 
     fun connect(json: String): String? {
         val o = runCatching { JSONObject(json) }.getOrNull() ?: return "Bad account data"
-        val host = o.optString("host").trim()
-        val port = o.optInt("port", 4569)
+        val extHost = o.optString("host").trim()
+        val extPort = o.optInt("port", 4569)
+        val intHost = o.optString("intHost").trim()
+        val intPort = o.optInt("intPort", extPort)
         val node = o.optString("node").trim()
         val user = o.optString("username").trim()
-        if (!HOST_RE.matches(host)) return "Enter the node's IP address or hostname"
-        if (port !in 1..65535) return "Port must be 1-65535"
+        if (extHost.isEmpty() && intHost.isEmpty()) return "Enter the node's IP address or hostname"
+        if (extHost.isNotEmpty() && !HOST_RE.matches(extHost)) return "Enter a valid external IP address or hostname"
+        if (intHost.isNotEmpty() && !HOST_RE.matches(intHost)) return "Enter a valid internal IP address or hostname"
+        if (extPort !in 1..65535 || intPort !in 1..65535) return "Port must be 1-65535"
         if (!NODE_RE.matches(node)) return "Enter the node number"
         if (user.isEmpty()) return "Enter the IAX username"
-        account = IaxClient.Account(host, port, node, user, o.optString("password"), o.optString("callerId").trim())
+        val pass = o.optString("password")
+        val callerId = o.optString("callerId").trim()
+        // External first; the internal (LAN) address is the fallback when the external one doesn't answer.
+        val list = ArrayList<Route>(2)
+        if (extHost.isNotEmpty()) list.add(Route("External", IaxClient.Account(extHost, extPort, node, user, pass, callerId)))
+        if (intHost.isNotEmpty() && !(intHost.equals(extHost, true) && intPort == extPort)) {
+            list.add(Route("Internal", IaxClient.Account(intHost, intPort, node, user, pass, callerId)))
+        }
+        routes = list
+        routeIdx = 0
         dtmfPtt = o.optString("pttMode") == "dtmf"
+        rxGain = Math.pow(10.0, o.optInt("rxGain", 0).coerceIn(-2, 2) * RX_STEP_DB / 20.0).toFloat()
         wanted = true
         retry = 0
         main.removeCallbacks(reconnect)
         startPlayback()
-        client.connect(account!!)
+        client.connect(routes[0].account)
         startLevels()
         return null
     }
@@ -129,29 +150,44 @@ object RadioEngine : IaxClient.Listener {
         .put("tx", transmitting)
         .put("remoteKeyed", remoteKeyed)
         .put("node", account?.node ?: "")
+        .put("route", if (routes.size > 1) routes[routeIdx].label.lowercase() else "")
         .toString()
 
     // ---------- IaxClient.Listener (network thread) ----------
 
     override fun onState(state: IaxClient.State, detail: String) {
         main.post {
+            // IaxClient goes IDLE briefly while switching to a retry/fallback route; keep showing progress instead.
+            if (state == IaxClient.State.IDLE && wanted) return@post
             if (state == IaxClient.State.CONNECTED) retry = 0
             if (state == IaxClient.State.FAILED) {
                 transmitting = false
                 remoteKeyed = false
                 if (wanted) {
+                    val wasConnected = this.state == IaxClient.State.CONNECTED
+                    if (!wasConnected && routeIdx + 1 < routes.size) {
+                        val failed = routes[routeIdx].label
+                        routeIdx++
+                        publish(IaxClient.State.CONNECTING, "$failed failed – trying ${routes[routeIdx].label.lowercase()}…")
+                        client.connect(routes[routeIdx].account)
+                        return@post
+                    }
+                    routeIdx = 0
                     val delay = min(30_000L, 2_000L shl min(retry++, 4))
                     main.postDelayed(reconnect, delay)
                     publish(state, "$detail – retry in ${delay / 1000}s")
                     return@post
                 }
             }
-            publish(state, detail)
+            val d = if (state == IaxClient.State.CONNECTING && routes.size > 1) "${routes[routeIdx].label}: $detail" else detail
+            publish(state, d)
         }
     }
 
     override fun onVoice(ulaw: ByteArray) {
         val pcm = G711.decode(ulaw)
+        val g = rxGain
+        if (g != 1f) for (i in pcm.indices) pcm[i] = (pcm[i] * g).toInt().coerceIn(-32768, 32767).toShort()
         rxLevel = max(rxLevel, levelOf(pcm))
         lastRxAt = System.currentTimeMillis()
         if (transmitting) return
@@ -343,6 +379,7 @@ object RadioEngine : IaxClient.Listener {
     private const val RATE = 8000
     private const val FRAME = 160
     private const val PREBUFFER_MS = 60L
+    private const val RX_STEP_DB = 5.0
     private const val DIGIT_GAP_MS = 120L
     private const val COMMAND_GAP_MS = 2500L
     private val HOST_RE = Regex("^[A-Za-z0-9.:\\-\\[\\]]{1,253}$")
