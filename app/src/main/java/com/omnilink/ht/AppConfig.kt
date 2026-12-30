@@ -9,8 +9,9 @@ class AppConfig(context: Context) {
         get() = prefs.getBoolean(KEY_SPEAKER, true)
         set(v) = prefs.edit().putBoolean(KEY_SPEAKER, v).apply()
 
+    // Off by default: the ZL8668 call-audio speaker path is very quiet; media path drives the speaker at full level.
     var communicationMode: Boolean
-        get() = prefs.getBoolean(KEY_COMM, true)
+        get() = prefs.getBoolean(KEY_COMM, false)
         set(v) = prefs.edit().putBoolean(KEY_COMM, v).apply()
 
     var bluetoothAudio: Boolean
@@ -33,8 +34,22 @@ class AppConfig(context: Context) {
         get() = prefs.getBoolean(KEY_SHORTCUT, false)
         set(v) = prefs.edit().putBoolean(KEY_SHORTCUT, v).apply()
 
+    var micGainDb: Int
+        get() = prefs.getInt(KEY_MIC_GAIN, 6)
+        set(v) = prefs.edit().putInt(KEY_MIC_GAIN, v.coerceIn(0, MAX_MIC_GAIN_DB)).apply()
+
+    var micSource: String
+        get() = prefs.getString(KEY_MIC_SOURCE, "mic") ?: "mic"
+        set(v) = prefs.edit().putString(KEY_MIC_SOURCE, v).apply()
+
+    /** Button codes assigned to PTT in the page; F1 is the ZL8668 side PTT key. */
+    var pttCodes: Set<String>
+        get() = (prefs.getString(KEY_PTT_CODES, "F1") ?: "F1").split('\n').filter { it.isNotBlank() }.toSet()
+        set(v) = prefs.edit().putString(KEY_PTT_CODES, v.joinToString("\n")).apply()
+
     companion object {
         const val UI_URL = "file:///android_asset/index.html"
+        const val MAX_MIC_GAIN_DB = 24
 
         private const val KEY_SPEAKER = "loudspeaker"
         private const val KEY_COMM = "communication_mode"
@@ -43,6 +58,9 @@ class AppConfig(context: Context) {
         private const val KEY_DPAD = "capture_dpad"
         private const val KEY_ACTIONS = "custom_actions"
         private const val KEY_SHORTCUT = "shortcut_created"
+        private const val KEY_MIC_GAIN = "mic_gain_db"
+        private const val KEY_MIC_SOURCE = "mic_source"
+        private const val KEY_PTT_CODES = "ptt_codes"
 
         private val ACTION_RE = Regex("^[A-Za-z0-9_.$:-]+$")
 

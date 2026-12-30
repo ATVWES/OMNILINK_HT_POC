@@ -35,6 +35,27 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".AppMenuActivity"
+            android:exported="false"
+            android:label="Apps"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Black.NoTitleBar" />
+
+        <!-- HOME app menu for radios without a launcher (ZL60). Off by default; enable per device with pm enable. -->
+        <activity-alias
+            android:name=".HomeMenu"
+            android:enabled="false"
+            android:exported="true"
+            android:label="OmniLink Menu"
+            android:targetActivity=".AppMenuActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
         <service
             android:name=".RadioKeepAliveService"
             android:exported="false"

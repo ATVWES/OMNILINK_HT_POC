@@ -9,10 +9,8 @@ import android.os.Looper
 import android.util.Log
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
-import android.webkit.WebView
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
-import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -24,7 +22,7 @@ import java.util.Locale
 class HardwareButtonBridge(
     context: Context,
     private val config: AppConfig,
-    private val webView: () -> WebView?,
+    private val sink: (state: String, code: String, key: String) -> Unit,
 ) {
     data class Signal(val key: String, val code: String, val keyCode: Int)
 
@@ -117,11 +115,7 @@ class HardwareButtonBridge(
     }
 
     private fun dispatch(type: String, s: Signal) {
-        // Direct call instead of a synthetic KeyboardEvent: old WebViews (Chrome 49) lack KeyboardEvent.key.
-        val state = if (type == "keydown") "down" else "up"
-        webView()?.evaluateJavascript(
-            "window.HT&&HT.onButton('$state',${JSONObject.quote(s.code)},${JSONObject.quote(s.key)})", null,
-        )
+        sink(if (type == "keydown") "down" else "up", s.code, s.key)
     }
 
     private fun onBroadcast(intent: Intent) {

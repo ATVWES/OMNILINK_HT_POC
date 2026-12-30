@@ -8,7 +8,6 @@ import android.widget.EditText
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.webkit.WebViewCompat
 
 /** Native "Audio & Advanced" dialog: audio routing, keep-alive, raw button capture log, OEM PTT intents. */
 class ConfigDialog(
@@ -34,9 +33,8 @@ class ConfigDialog(
         val liveLog = view.findViewById<TextView>(R.id.liveLog)
         val customActions = view.findViewById<EditText>(R.id.customActions)
 
-        val webViewVersion = WebViewCompat.getCurrentWebViewPackage(activity)?.versionName ?: "?"
         view.findViewById<TextView>(R.id.infoLine).text =
-            "App ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · WebView $webViewVersion"
+            "App ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · GeckoView"
 
         loudspeaker.isChecked = config.loudspeaker
         commMode.isChecked = config.communicationMode

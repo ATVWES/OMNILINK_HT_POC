@@ -11,6 +11,8 @@ import android.media.AudioTrack
 import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
@@ -44,6 +46,15 @@ object RadioEngine : IaxClient.Listener {
     private var dtmfPtt = false
     /** Per-account receive volume trim (account setting -2..+2, RX_STEP_DB each). */
     @Volatile private var rxGain = 1f
+    @Volatile private var micGain = 1f
+
+    /** auto | mic | voice_rec | camcorder | default */
+    @Volatile var micSource = "auto"
+
+    /** Global transmit mic boost in dB (applied with clipping). */
+    fun setMicGainDb(db: Int) {
+        micGain = Math.pow(10.0, db.coerceIn(0, 24) / 20.0).toFloat()
+    }
     private var wanted = false
     private var retry = 0
     private var state = IaxClient.State.IDLE
@@ -51,6 +62,7 @@ object RadioEngine : IaxClient.Listener {
     private var remoteKeyed = false
 
     @Volatile private var transmitting = false
+    @Volatile private var releaseRequested = false
     private var txThread: Thread? = null
     private val dtmfQueue = LinkedBlockingQueue<String>()
     private var dtmfThread: Thread? = null
@@ -68,7 +80,9 @@ object RadioEngine : IaxClient.Listener {
     var communicationAudio = true
 
     fun init(context: Context) {
-        if (!::app.isInitialized) app = context.applicationContext
+        if (::app.isInitialized) return
+        app = context.applicationContext
+        Thread({ SpeakerAmp.preload(app) }, "chirp-load").start()
     }
 
     // ---------- control (main thread) ----------
@@ -121,14 +135,17 @@ object RadioEngine : IaxClient.Listener {
     /** Returns an error message, or null when TX started/stopped. */
     fun ptt(on: Boolean): String? {
         if (!on) {
+            if (transmitting) releaseRequested = true
             transmitting = false
             return null
         }
         if (transmitting) return null
+        if (txThread?.isAlive == true) return "PTT finishing; try again"
         if (client.state != IaxClient.State.CONNECTED) return "Not connected"
         if (ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             return "Microphone permission is off"
         }
+        releaseRequested = false
         transmitting = true
         rxQueue.clear()
         txThread = Thread({ txLoop() }, "ptt-tx").apply { priority = Thread.MAX_PRIORITY; start() }
@@ -229,13 +246,39 @@ object RadioEngine : IaxClient.Listener {
     private fun txLoop() {
         val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         var rec: AudioRecord? = null
+        var frames = 0
+        var rawPeak = 0
+        var srcName = ""
+        var keyed = false
+        var chirp: SpeakerAmp.Chirp? = null
+        val pressedAt = SystemClock.elapsedRealtime()
         try {
-            rec = openRecorder(MediaRecorder.AudioSource.VOICE_COMMUNICATION, minBuf)
-                ?: openRecorder(MediaRecorder.AudioSource.MIC, minBuf)
-                ?: throw IllegalStateException("Microphone unavailable")
-            rec.startRecording()
+            Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
+            MicRoute.toAndroid()
+            // Key the node and chirp first; the mic is opened while the chirp plays and starts recording after it.
             client.startTalkspurt()
+            keyed = true
             if (dtmfPtt) sendDigits("*99") else client.sendRadioKey(true)
+            if (transmitting) chirp = SpeakerAmp.startChirp(app, communicationAudio)
+            val chirpMs = SystemClock.elapsedRealtime() - pressedAt
+            Thread.sleep(MIC_SWITCH_SETTLE_MS)
+            val sources = when (micSource) {
+                "mic" -> listOf("MIC" to MediaRecorder.AudioSource.MIC)
+                "voice_rec" -> listOf("VOICE_RECOGNITION" to MediaRecorder.AudioSource.VOICE_RECOGNITION, "MIC" to MediaRecorder.AudioSource.MIC)
+                "camcorder" -> listOf("CAMCORDER" to MediaRecorder.AudioSource.CAMCORDER, "MIC" to MediaRecorder.AudioSource.MIC)
+                "default" -> listOf("DEFAULT" to MediaRecorder.AudioSource.DEFAULT)
+                else -> listOf("VOICE_COMMUNICATION" to MediaRecorder.AudioSource.VOICE_COMMUNICATION, "MIC" to MediaRecorder.AudioSource.MIC)
+            }
+            for ((name, src) in sources) {
+                rec = openRecorder(src, minBuf)
+                if (rec != null) { srcName = name; break }
+            }
+            if (rec == null) throw IllegalStateException("Microphone unavailable")
+            chirp?.let { c -> chirp = null; SpeakerAmp.awaitChirp(c) { transmitting } }
+            if (!transmitting) return
+            rec.startRecording()
+            Log.i(TAG, "PTT timing: chirp started +${chirpMs}ms, mic live +${SystemClock.elapsedRealtime() - pressedAt}ms")
+            Log.i(TAG, "TX mic source=$srcName state=${rec.recordingState} routed=${rec.routedDevice?.let { "${it.productName}/type${it.type}" }}")
             val frame = ShortArray(FRAME)
             while (transmitting) {
                 var off = 0
@@ -245,6 +288,10 @@ object RadioEngine : IaxClient.Listener {
                     off += n
                 }
                 if (off < FRAME) continue
+                frames++
+                rawPeak = max(rawPeak, levelOf(frame))
+                val g = micGain
+                if (g != 1f) for (i in frame.indices) frame[i] = (frame[i] * g).toInt().coerceIn(-32768, 32767).toShort()
                 txLevel = max(txLevel, levelOf(frame))
                 client.sendVoice(G711.encode(frame))
             }
@@ -253,9 +300,15 @@ object RadioEngine : IaxClient.Listener {
             main.post { listener?.onRadioText("TX error: ${e.message}") }
         } finally {
             transmitting = false
+            chirp?.let { c -> SpeakerAmp.awaitChirp(c) { false } }
+            Log.i(TAG, "TX done source=$srcName frames=$frames rawPeakLevel=$rawPeak/100 gain=${"%.1f".format(micGain)}x")
             runCatching { rec?.stop() }
             rec?.release()
-            runCatching { if (dtmfPtt) sendDigits("#") else client.sendRadioKey(false) }
+            MicRoute.restore()
+            if (keyed) runCatching { if (dtmfPtt) sendDigits("#") else client.sendRadioKey(false) }
+            if (keyed && releaseRequested && wanted && client.state == IaxClient.State.CONNECTED) {
+                SpeakerAmp.beep(if (communicationAudio) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC)
+            }
             publishState()
         }
     }
@@ -271,7 +324,7 @@ object RadioEngine : IaxClient.Listener {
     private fun dtmfLoop() {
         try {
             while (true) {
-                val digits = dtmfQueue.poll(5, TimeUnit.SECONDS) ?: return
+                val digits = dtmfQueue.take()
                 sendDigits(digits)
                 Thread.sleep(COMMAND_GAP_MS)
             }
@@ -313,12 +366,27 @@ object RadioEngine : IaxClient.Listener {
 
     private fun playLoop(t: AudioTrack) {
         var idleSince = 0L
+        var rxActive = false
+        var ampCheckAt = 0L
         try {
             while (playing) {
                 val pcm = rxQueue.poll(100, TimeUnit.MILLISECONDS)
                 if (pcm == null) {
                     if (idleSince == 0L) idleSince = System.currentTimeMillis()
+                    if (rxActive && System.currentTimeMillis() - idleSince > RX_HANG_MS) {
+                        rxActive = false
+                        SpeakerAmp.rxStop(app)
+                    }
                     continue
+                }
+                if (!rxActive) {
+                    rxActive = true
+                    SpeakerAmp.rxStart(app)
+                    ampCheckAt = System.currentTimeMillis() + AMP_CHECK_MS
+                } else if (!transmitting && System.currentTimeMillis() >= ampCheckAt) {
+                    // The launcher mutes the amp on every PTT release, also in the middle of a long RX burst.
+                    ampCheckAt = System.currentTimeMillis() + AMP_CHECK_MS
+                    SpeakerAmp.keepOn(app)
                 }
                 if (idleSince != 0L && System.currentTimeMillis() - idleSince > 200) {
                     Thread.sleep(PREBUFFER_MS) // small jitter cushion at the start of each RX burst
@@ -329,6 +397,7 @@ object RadioEngine : IaxClient.Listener {
         } catch (e: Exception) {
             Log.w(TAG, "RX playback stopped: ${e.message}")
         }
+        if (rxActive) SpeakerAmp.rxStop(app)
         runCatching { t.stop() }
         t.release()
     }
@@ -379,9 +448,12 @@ object RadioEngine : IaxClient.Listener {
     private const val RATE = 8000
     private const val FRAME = 160
     private const val PREBUFFER_MS = 60L
+    private const val MIC_SWITCH_SETTLE_MS = 40L
+    private const val RX_HANG_MS = 800L
+    private const val AMP_CHECK_MS = 500L
     private const val RX_STEP_DB = 5.0
     private const val DIGIT_GAP_MS = 120L
-    private const val COMMAND_GAP_MS = 2500L
+    private const val COMMAND_GAP_MS = 600L
     private val HOST_RE = Regex("^[A-Za-z0-9.:\\-\\[\\]]{1,253}$")
     private val NODE_RE = Regex("^[A-Za-z0-9*#_+-]{1,32}$")
     private val DTMF_RE = Regex("^[0-9*#A-Da-d]{1,32}$")

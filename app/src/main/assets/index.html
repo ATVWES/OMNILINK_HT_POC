@@ -1172,11 +1172,11 @@
 
   // ---------- start ----------
   // First run on a fresh install: seed the station's HamVoIP login and connect.
-  const PRESET = { name: 'KJ5SNL', host: '192.168.1.1', port: 4570, node: '1999', username: 'myphone-iaxrpt', password: 'password', callerId: 'KJ5SNL', pttMode: 'key' };
+  const PRESET = { name: 'ALLSTAR', host: '', port: 4569, node: '', username: 'myphone-iax-rpt', password: 'password', callerId: '', pttMode: 'key' };
   const PRESET_VER = 2;
   if (!S.accounts.length && localStorage.getItem(K.acct) === null) {
     S.accounts = [PRESET]; S.idx = 0;
-    save(K.acct, S.accounts); save(K.idx, 0); save(K.auto, true);
+    save(K.acct, S.accounts); save(K.idx, 0); save(K.auto, false);
   } else if (Number(load('olht.presetVer', 1)) < PRESET_VER) {
     // Move the earlier preset (LAN address, wrong port) to the node's public IAX address.
     S.accounts.forEach((a) => { if (a.username === PRESET.username && a.node === PRESET.node) { a.host = PRESET.host; a.port = PRESET.port; } });

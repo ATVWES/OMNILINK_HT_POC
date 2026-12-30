@@ -1,46 +1,52 @@
 package com.omnilink.ht
 
 import android.Manifest
-import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.Configuration
-import android.graphics.Color
+import android.graphics.BitmapFactory
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Looper
+import android.text.InputFilter
+import android.text.InputType
 import android.util.Log
 import android.view.KeyEvent
-import android.view.ViewGroup
-import android.webkit.ConsoleMessage
-import android.webkit.JavascriptInterface
-import android.webkit.PermissionRequest
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import android.widget.FrameLayout
+import android.view.View
+import android.view.ViewTreeObserver
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import android.widget.ImageView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
-import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
-import androidx.core.graphics.drawable.IconCompat
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoRuntimeSettings
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSession.PromptDelegate
+import org.mozilla.geckoview.GeckoSession.PromptDelegate.PromptResponse
+import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.WebExtension
 
 class MainActivity : AppCompatActivity(), RadioEngine.Listener {
     private lateinit var config: AppConfig
     private lateinit var bridge: HardwareButtonBridge
     private lateinit var audio: AudioManager
     private lateinit var configDialog: ConfigDialog
-    private var webView: WebView? = null
+    private lateinit var geckoView: GeckoView
+    private var session: GeckoSession? = null
+    private var extension: WebExtension? = null
+    private var port: WebExtension.Port? = null
+    private var pttCodes: Set<String> = emptySet()
+    private var pttLearning = false
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[Manifest.permission.RECORD_AUDIO] == false) toast("Microphone permission denied - PTT transmit will not work")
@@ -48,58 +54,73 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         config = AppConfig(this)
         audio = getSystemService(AUDIO_SERVICE) as AudioManager
         RadioEngine.init(this)
-        NodeDirectory.onUpdated = { js("window.HT&&HT.onDirectory&&HT.onDirectory()") }
-        NodeDirectory.init(this)
+        RadioEngine.setMicGainDb(config.micGainDb)
+        RadioEngine.micSource = config.micSource
+        pttCodes = config.pttCodes
         setContentView(R.layout.activity_main)
+        geckoView = findViewById(R.id.geckoView)
 
-        val wv = createWebView()
-        findViewById<FrameLayout>(R.id.webContainer).addView(
-            wv, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
-        )
-        webView = wv
-        bridge = HardwareButtonBridge(this, config) { webView }
+        bridge = HardwareButtonBridge(this, config) { state, code, key ->
+            // PTT is handled natively: a round trip through the page adds ~1 s on this CPU.
+            if (!pttLearning && code in pttCodes) hardwarePtt(state == "down")
+            else post(msg("button").put("state", state).put("code", code).put("key", key))
+        }
         bridge.start()
         configDialog = ConfigDialog(this, config, bridge, onApply = ::applyConfig, onExit = ::exitApp)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                val wv = webView
-                if (wv == null) {
-                    moveTaskToBack(true)
-                    return
-                }
-                // Let the page close an open dialog first; otherwise keep running in the background.
-                wv.evaluateJavascript("!!(window.HT&&HT.back&&HT.back())") { handled ->
-                    if (handled != "true") moveTaskToBack(true)
-                }
+                // The page closes an open dialog first; otherwise it answers backResult=false and we go to background.
+                if (port == null) moveTaskToBack(true) else post(msg("back"))
             }
         })
 
         applyAudioRouting()
         requestStartupPermissions()
         updateKeepAlive()
-        addHomeShortcut()
         RadioEngine.listener = this
-        wv.loadUrl(AppConfig.UI_URL)
+        showSplash()
     }
 
-    // AppCompat + Android 5.x WebView resource crash workaround: keep the base configuration.
-    override fun applyOverrideConfiguration(overrideConfiguration: Configuration?) {
-        if (overrideConfiguration != null && Build.VERSION.SDK_INT <= Build.VERSION_CODES.LOLLIPOP_MR1) {
-            val uiMode = overrideConfiguration.uiMode
-            overrideConfiguration.setTo(baseContext.resources.configuration)
-            overrideConfiguration.uiMode = uiMode
+    private fun showSplash() {
+        val image = findViewById<ImageView>(R.id.splashImage)
+        val bitmap = runCatching {
+            assets.open("splash.jpg").use {
+                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 })
+            }
+        }.getOrNull()
+        if (bitmap == null) {
+            image.visibility = View.GONE
+            startUi()
+            return
         }
-        super.applyOverrideConfiguration(overrideConfiguration)
+        image.setImageBitmap(bitmap)
+        image.viewTreeObserver.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
+            private var scheduled = false
+
+            override fun onDraw() {
+                if (scheduled) return
+                scheduled = true
+                image.post {
+                    if (image.viewTreeObserver.isAlive) image.viewTreeObserver.removeOnDrawListener(this)
+                    image.postDelayed({
+                        if (!isFinishing && !isDestroyed) {
+                            image.visibility = View.GONE
+                            image.setImageDrawable(null)
+                            startUi()
+                        }
+                    }, 3500L)
+                }
+            }
+        })
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_MENU) {
-            if (event.action == KeyEvent.ACTION_UP) js("window.HT&&HT.openSettings()")
+            if (event.action == KeyEvent.ACTION_UP) post(msg("openSettings"))
             return true
         }
         if (bridge.onKeyEvent(event)) return true
@@ -126,13 +147,10 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
         RadioEngine.disconnect()
         stopService(Intent(this, RadioKeepAliveService::class.java))
         restoreAudio()
-        webView?.let {
-            it.stopLoading()
-            it.removeJavascriptInterface(JS_NAME)
-            (it.parent as? ViewGroup)?.removeView(it)
-            it.destroy()
-        }
-        webView = null
+        port = null
+        geckoView.releaseSession()
+        session?.close()
+        session = null
         super.onDestroy()
     }
 
@@ -141,50 +159,233 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
         finish()
     }
 
-    // ---------- WebView (bundled UI only) ----------
+    // ---------- GeckoView (bundled UI as a built-in extension page) ----------
 
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun createWebView(): WebView = WebView(this).apply {
-        settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            allowFileAccess = false
-            allowContentAccess = false
-            userAgentString = "$userAgentString OmniLinkHT/${BuildConfig.VERSION_NAME}"
+    private fun startUi() {
+        runtime(this).webExtensionController.ensureBuiltIn(EXT_URI, EXT_ID).accept({ ext ->
+            if (ext == null) return@accept
+            extension = ext
+            ext.setMessageDelegate(messageDelegate, NATIVE_APP)
+            openSession(ext)
+        }, { e ->
+            Log.e(TAG, "UI extension install failed", e)
+            toast("UI engine failed: ${e?.message}")
+        })
+    }
+
+    private fun openSession(ext: WebExtension) {
+        port = null
+        geckoView.releaseSession()
+        session?.let { runCatching { it.close() } }
+        val s = GeckoSession()
+        s.webExtensionController.setMessageDelegate(ext, messageDelegate, NATIVE_APP)
+        s.promptDelegate = Prompts()
+        s.contentDelegate = object : GeckoSession.ContentDelegate {
+            override fun onCrash(session: GeckoSession) = recover("crash")
+            override fun onKill(session: GeckoSession) = recover("killed")
         }
-        setBackgroundColor(Color.parseColor("#050505"))
-        isFocusable = true
-        isFocusableInTouchMode = true
-        addJavascriptInterface(JsBridge(), JS_NAME)
-        webViewClient = object : WebViewClient() {
-            // The UI is fully bundled: never navigate anywhere else.
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                !request.url.toString().startsWith(ASSET_PREFIX)
+        s.open(runtime(this))
+        geckoView.setSession(s)
+        session = s
+        s.loadUri(ext.metaData.baseUrl + "index.html")
+        geckoView.requestFocus()
+    }
 
-            @Deprecated("Deprecated in Java")
-            override fun shouldOverrideUrlLoading(view: WebView, url: String): Boolean = !url.startsWith(ASSET_PREFIX)
+    private fun recover(why: String) {
+        Log.w(TAG, "Gecko content process $why - reloading UI")
+        val ext = extension ?: return
+        geckoView.post { if (!isFinishing) openSession(ext) }
+    }
+
+    private val portDelegate = object : WebExtension.PortDelegate {
+        override fun onPortMessage(message: Any, p: WebExtension.Port) {
+            (message as? JSONObject)?.let(::onPageMessage)
         }
-        webChromeClient = object : WebChromeClient() {
-            override fun onPermissionRequest(request: PermissionRequest) = request.deny()
 
-            override fun onConsoleMessage(message: ConsoleMessage): Boolean {
-                Log.d(TAG, "js ${message.messageLevel()}: ${message.message()} @${message.lineNumber()}")
-                return true
-            }
+        override fun onDisconnect(p: WebExtension.Port) {
+            if (port === p) port = null
         }
     }
 
-    private fun js(code: String) {
-        runOnUiThread { webView?.evaluateJavascript(code, null) }
+    private val messageDelegate = object : WebExtension.MessageDelegate {
+        override fun onConnect(p: WebExtension.Port) {
+            port = p
+            p.setDelegate(portDelegate)
+            p.postMessage(initMessage())
+        }
+    }
+
+    private fun onPageMessage(m: JSONObject) {
+        when (m.optString("t")) {
+            "connect" -> RadioEngine.connect(m.optString("json"))?.let(::pageError)
+            "disconnect" -> RadioEngine.disconnect()
+            "ptt" -> RadioEngine.ptt(m.optBoolean("on"))?.let(::pageError)
+            "dtmf" -> RadioEngine.dtmf(m.optString("digits"))?.let(::pageError)
+            "btAudio" -> {
+                config.bluetoothAudio = m.optBoolean("on")
+                applyAudioRouting()
+            }
+            "advanced" -> configDialog.show()
+            "releaseAll" -> bridge.releaseAll("js")
+            "backResult" -> if (!m.optBoolean("handled")) moveTaskToBack(true)
+            "micGain" -> {
+                config.micGainDb = m.optInt("db")
+                RadioEngine.setMicGainDb(config.micGainDb)
+            }
+            "micSource" -> {
+                config.micSource = m.optString("src", "auto")
+                RadioEngine.micSource = config.micSource
+            }
+            "edit" -> m.optJSONObject("field")?.let(::editField)
+            "channelImportStatus" -> Log.i(TAG, "GMRSHUB channel import: ${m.optString("status")} count=${m.optInt("count")}")
+            "allstarImportStatus" -> Log.i(TAG, "ALLSTAR channel import: ${m.optString("status")} count=${m.optInt("count")}")
+            "pttCodes" -> {
+                pttLearning = m.optBoolean("learning")
+                // No PTT assignment in the page: keep the saved default (F1).
+                val arr = m.optJSONArray("codes") ?: return
+                val codes = (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
+                if (codes != pttCodes) {
+                    pttCodes = codes
+                    config.pttCodes = codes
+                }
+            }
+            "mergeDone" -> getSharedPreferences(SEED_PREFS, MODE_PRIVATE).edit().clear().apply()
+        }
+    }
+
+    private fun editField(f: JSONObject) {
+        val id = f.optString("id")
+        val input = EditText(this).apply {
+            setText(f.optString("value"))
+            hint = f.optString("hint")
+            setSingleLine()
+            inputType = when {
+                f.optBoolean("password") -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                f.optBoolean("numeric") -> InputType.TYPE_CLASS_NUMBER
+                else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            }
+            f.optInt("max").takeIf { it > 0 }?.let { filters = arrayOf(InputFilter.LengthFilter(it)) }
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            setSelection(text.length)
+        }
+        val dlg = AlertDialog.Builder(this)
+            .setTitle(f.optString("label").ifBlank { "Enter text" })
+            .setView(input)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                post(msg("editResult").put("id", id).put("value", input.text.toString()))
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        input.setOnEditorActionListener { _, action, _ ->
+            if (action != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
+            post(msg("editResult").put("id", id).put("value", input.text.toString()))
+            dlg.dismiss()
+            true
+        }
+        dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        dlg.show()
+        input.requestFocus()
+    }
+
+    private fun pageError(text: String) = post(msg("error").put("msg", text))
+
+    private fun hardwarePtt(down: Boolean) {
+        if (down) RadioEngine.ptt(true)?.let(::pageError) else RadioEngine.ptt(false)
+    }
+
+    private fun msg(type: String) = JSONObject().put("t", type)
+
+    private fun post(m: JSONObject) = runOnUiThread { port?.postMessage(m) }
+
+    private fun initMessage(): JSONObject = msg("init")
+        .put("state", RadioEngine.stateJson())
+        .put("bt", config.bluetoothAudio)
+        .put("version", BuildConfig.VERSION_NAME)
+        .put("micGain", config.micGainDb)
+        .put("micSource", config.micSource)
+        .also { m -> seedAccount()?.let { m.put("seed", it) } }
+        .also { m -> mergeAccounts()?.let { m.put("merge", it) } }
+
+    /** Accounts pushed once via the omnilink_seed prefs file; cleared after the page merges them. */
+    private fun mergeAccounts(): JSONArray? {
+        val raw = getSharedPreferences(SEED_PREFS, MODE_PRIVATE).getString("accounts", null) ?: return null
+        return runCatching { JSONArray(raw) }.onFailure { Log.w(TAG, "Bad seed accounts", it) }.getOrNull()
+    }
+
+    /** Account entered in the earlier native build, handed to the page on first run only. */
+    private fun seedAccount(): JSONObject? {
+        val p = getSharedPreferences(NATIVE_PREFS, MODE_PRIVATE)
+        val host = p.getString("host", "") ?: ""
+        val intHost = p.getString("intHost", "") ?: ""
+        if (host.isBlank() && intHost.isBlank()) return null
+        val port = p.getInt("port", 4569)
+        return JSONObject()
+            .put("name", p.getString("accountName", "") ?: "")
+            .put("host", host)
+            .put("port", port)
+            .put("intHost", intHost)
+            .put("intPort", if (intHost.isBlank()) "" else p.getInt("intPort", port))
+            .put("node", p.getString("node", "") ?: "")
+            .put("username", p.getString("user", "") ?: "")
+            .put("password", p.getString("pass", "") ?: "")
+            .put("callerId", (p.getString("caller", "") ?: "").uppercase())
+            .put("pttMode", if (p.getBoolean("dtmfPtt", false)) "dtmf" else "key")
+            .put("rxGain", 0)
+            .put("channels", JSONArray()
+                .put(JSONObject().put("id", "27339").put("name", "East Coast Ref"))
+                .put(JSONObject().put("id", "2439").put("name", "")))
     }
 
     // ---------- RadioEngine.Listener ----------
 
-    override fun onRadioState(json: String) = js("window.HT&&HT.onState($json)")
+    override fun onRadioState(json: String) = post(msg("state").put("s", JSONObject(json)))
 
-    override fun onRadioLevels(rx: Int, tx: Int) = js("window.HT&&HT.onLevel($rx,$tx)")
+    override fun onRadioLevels(rx: Int, tx: Int) = post(msg("level").put("rx", rx).put("tx", tx))
 
-    override fun onRadioText(text: String) = js("window.HT&&HT.onText(${JSONObject.quote(text)})")
+    override fun onRadioText(text: String) = post(msg("text").put("text", text))
+
+    // ---------- page dialogs (alert / confirm / <select>) ----------
+
+    private inner class Prompts : PromptDelegate {
+        override fun onAlertPrompt(session: GeckoSession, prompt: PromptDelegate.AlertPrompt): GeckoResult<PromptResponse> {
+            val r = GeckoResult<PromptResponse>()
+            AlertDialog.Builder(this@MainActivity)
+                .setMessage(prompt.message)
+                .setPositiveButton(android.R.string.ok, null)
+                .setOnDismissListener { r.complete(prompt.dismiss()) }
+                .show()
+            return r
+        }
+
+        override fun onButtonPrompt(session: GeckoSession, prompt: PromptDelegate.ButtonPrompt): GeckoResult<PromptResponse> {
+            val r = GeckoResult<PromptResponse>()
+            var yes = false
+            AlertDialog.Builder(this@MainActivity)
+                .setMessage(prompt.message)
+                .setPositiveButton(android.R.string.ok) { _, _ -> yes = true }
+                .setNegativeButton(android.R.string.cancel, null)
+                .setOnDismissListener {
+                    r.complete(prompt.confirm(if (yes) PromptDelegate.ButtonPrompt.Type.POSITIVE else PromptDelegate.ButtonPrompt.Type.NEGATIVE))
+                }
+                .show()
+            return r
+        }
+
+        override fun onChoicePrompt(session: GeckoSession, prompt: PromptDelegate.ChoicePrompt): GeckoResult<PromptResponse> {
+            val r = GeckoResult<PromptResponse>()
+            val choices = prompt.choices.filter { !it.separator && !it.disabled && it.items == null }
+            var picked: PromptDelegate.ChoicePrompt.Choice? = null
+            AlertDialog.Builder(this@MainActivity)
+                .setTitle(prompt.title)
+                .setSingleChoiceItems(choices.map { it.label }.toTypedArray(), choices.indexOfFirst { it.selected }) { d, which ->
+                    picked = choices[which]
+                    d.dismiss()
+                }
+                .setOnDismissListener { r.complete(picked?.let { prompt.confirm(it) } ?: prompt.dismiss()) }
+                .show()
+            return r
+        }
+    }
 
     // ---------- config / audio ----------
 
@@ -198,9 +399,7 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
         val comm = config.communicationMode || config.bluetoothAudio
         audio.mode = if (comm) AudioManager.MODE_IN_COMMUNICATION else AudioManager.MODE_NORMAL
         volumeControlStream = if (comm) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
-        if (config.bluetoothAudio && routeBluetooth(true)) {
-            Log.i(TAG, "Audio routed to Bluetooth headset")
-        } else {
+        if (!(config.bluetoothAudio && routeBluetooth(true))) {
             if (config.bluetoothAudio) toast("No Bluetooth headset audio found - pair it in Android Bluetooth settings")
             routeBluetooth(false)
             setLoudspeaker(config.loudspeaker)
@@ -265,69 +464,25 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
         if (config.keepAlive) ContextCompat.startForegroundService(this, intent) else stopService(intent)
     }
 
-    /** One-time home-screen icon on legacy launchers (API < 26 installs it silently, no prompt). */
-    private fun addHomeShortcut() {
-        if (config.shortcutCreated || Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) return
-        val launch = Intent(this, MainActivity::class.java).setAction(Intent.ACTION_MAIN)
-        val info = ShortcutInfoCompat.Builder(this, "omnilink-home")
-            .setShortLabel(getString(R.string.app_name))
-            .setIcon(IconCompat.createWithResource(this, R.mipmap.ic_launcher))
-            .setIntent(launch)
-            .build()
-        if (ShortcutManagerCompat.requestPinShortcut(this, info, null)) config.shortcutCreated = true
-    }
-
     private fun toast(msg: String) = runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
-
-    /** Runs [block] on the UI thread and waits for its result (JavascriptInterface calls arrive on a binder thread). */
-    private fun <T> onMain(fallback: T, block: () -> T): T {
-        if (Looper.myLooper() == Looper.getMainLooper()) return block()
-        val latch = CountDownLatch(1)
-        var result = fallback
-        runOnUiThread {
-            result = block()
-            latch.countDown()
-        }
-        latch.await(3, TimeUnit.SECONDS)
-        return result
-    }
-
-    // ---------- window.AndroidHT ----------
-
-    inner class JsBridge {
-        /** Returns "" on success, else an error message. */
-        @JavascriptInterface fun radioConnect(accountJson: String): String = onMain("Busy") { RadioEngine.connect(accountJson) ?: "" }
-
-        @JavascriptInterface fun radioDisconnect() = runOnUiThread { RadioEngine.disconnect() }
-
-        @JavascriptInterface fun radioPtt(on: Boolean): String = onMain("Busy") { RadioEngine.ptt(on) ?: "" }
-
-        @JavascriptInterface fun radioDtmf(digits: String): String = onMain("Busy") { RadioEngine.dtmf(digits) ?: "" }
-
-        @JavascriptInterface fun radioState(): String = RadioEngine.stateJson()
-
-        /** AllStarLink directory text for a node, e.g. "W2ECR East Coast HUB1 Wilmington, NC, USA". */
-        @JavascriptInterface fun describeNode(node: String): String = NodeDirectory.describe(node.trim())
-
-        @JavascriptInterface fun isBtAudio(): Boolean = config.bluetoothAudio
-
-        @JavascriptInterface fun setBtAudio(on: Boolean) = runOnUiThread {
-            config.bluetoothAudio = on
-            applyAudioRouting()
-        }
-
-        @JavascriptInterface fun openAdvanced() = runOnUiThread { configDialog.show() }
-
-        @JavascriptInterface fun releaseAll() = runOnUiThread { bridge.releaseAll("js") }
-
-        @JavascriptInterface fun getButtonLog(): String = JSONArray(bridge.logLines()).toString()
-
-        @JavascriptInterface fun getVersion(): String = BuildConfig.VERSION_NAME
-    }
 
     companion object {
         private const val TAG = "OmniLinkHT"
-        private const val JS_NAME = "AndroidHT"
-        private const val ASSET_PREFIX = "file:///android_asset/"
+        private const val EXT_URI = "resource://android/assets/olht/"
+        private const val EXT_ID = "olht@omnilink.ht"
+        private const val NATIVE_APP = "olht"
+        private const val NATIVE_PREFS = "omnilink_native"
+        private const val SEED_PREFS = "omnilink_seed"
+
+        // Gecko allows exactly one runtime per process.
+        private var geckoRuntime: GeckoRuntime? = null
+
+        fun runtime(context: Context): GeckoRuntime = geckoRuntime ?: GeckoRuntime.create(
+            context.applicationContext,
+            GeckoRuntimeSettings.Builder()
+                .consoleOutput(BuildConfig.DEBUG)
+                .remoteDebuggingEnabled(BuildConfig.DEBUG)
+                .build(),
+        ).also { geckoRuntime = it }
     }
 }
