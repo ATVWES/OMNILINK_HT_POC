@@ -9,6 +9,8 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.text.InputFilter
 import android.text.InputType
 import android.util.Log
@@ -36,7 +38,7 @@ import org.mozilla.geckoview.GeckoSession.PromptDelegate.PromptResponse
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.WebExtension
 
-class MainActivity : AppCompatActivity(), RadioEngine.Listener {
+class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listener, Tracker.Listener {
     private lateinit var config: AppConfig
     private lateinit var bridge: HardwareButtonBridge
     private lateinit var audio: AudioManager
@@ -47,9 +49,11 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
     private var port: WebExtension.Port? = null
     private var pttCodes: Set<String> = emptySet()
     private var pttLearning = false
+    private var uhfWanted = false
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[Manifest.permission.RECORD_AUDIO] == false) toast("Microphone permission denied - PTT transmit will not work")
+        if (result.containsKey(Manifest.permission.ACCESS_FINE_LOCATION)) Tracker.start()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -57,6 +61,8 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
         config = AppConfig(this)
         audio = getSystemService(AUDIO_SERVICE) as AudioManager
         RadioEngine.init(this)
+        UhfEngine.init(this)
+        Tracker.init(this)
         RadioEngine.setMicGainDb(config.micGainDb)
         RadioEngine.micSource = config.micSource
         pttCodes = config.pttCodes
@@ -82,6 +88,10 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
         requestStartupPermissions()
         updateKeepAlive()
         RadioEngine.listener = this
+        UhfEngine.listener = this
+        Tracker.listener = this
+        seedTracker()
+        Tracker.start()
         showSplash()
     }
 
@@ -129,13 +139,20 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
 
     override fun onPause() {
         bridge.releaseAll("pause")
-        RadioEngine.ptt(false)
+        ptt(false)
         super.onPause()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (uhfWanted) UhfEngine.start()
     }
 
     override fun onStop() {
         bridge.releaseAll("stop")
-        RadioEngine.ptt(false)
+        ptt(false)
+        // Another app or the home screen is in front: give the UHF module back. With only the screen off, keep listening.
+        if ((getSystemService(POWER_SERVICE) as PowerManager).isInteractive) UhfEngine.stop()
         super.onStop()
     }
 
@@ -144,6 +161,10 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
         bridge.stop()
         configDialog.dismiss()
         if (RadioEngine.listener === this) RadioEngine.listener = null
+        if (UhfEngine.listener === this) UhfEngine.listener = null
+        if (Tracker.listener === this) Tracker.listener = null
+        Tracker.stop()
+        UhfEngine.stop()
         RadioEngine.disconnect()
         stopService(Intent(this, RadioKeepAliveService::class.java))
         restoreAudio()
@@ -155,6 +176,8 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
     }
 
     private fun exitApp() {
+        uhfWanted = false
+        UhfEngine.stop()
         RadioEngine.disconnect()
         finish()
     }
@@ -219,7 +242,25 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
         when (m.optString("t")) {
             "connect" -> RadioEngine.connect(m.optString("json"))?.let(::pageError)
             "disconnect" -> RadioEngine.disconnect()
-            "ptt" -> RadioEngine.ptt(m.optBoolean("on"))?.let(::pageError)
+            "ptt" -> ptt(m.optBoolean("on"))?.let(::pageError)
+            "uhfOn" -> { uhfWanted = m.optBoolean("on"); if (uhfWanted) UhfEngine.start() else UhfEngine.stop() }
+            "uhfChannel" -> m.optJSONObject("ch").let { if (it == null) UhfEngine.clearChannel() else UhfEngine.channel(it)?.let(::pageError) }
+            "uhfConfig" -> UhfEngine.config(m)
+            "uhfRelay" -> UhfEngine.relay(m.optBoolean("on"))
+            "uhfSeedDone" -> getSharedPreferences(SEED_PREFS, MODE_PRIVATE).edit().remove("uhfZones").apply()
+            "gpsPower" -> {
+                // Without the one-time permission, open Android's own location page instead.
+                if (!Tracker.setGps(m.optBoolean("on"))) runCatching { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+                geckoView.postDelayed({ post(msg("trackConfig").put("c", Tracker.configJson())) }, 600)
+            }
+            "trackConfig" -> {
+                if (m.optBoolean("on")) Tracker.setGps(true)
+                Tracker.configure(m)?.let(::pageError)
+                post(msg("trackConfig").put("c", Tracker.configJson()))
+                if (m.optBoolean("on") && !Tracker.allowed()) permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            }
+            "beacon" -> (Tracker.beacon(false) ?: "Sending your position").let(::pageError)
+            "trackState" -> Tracker.publishNow()
             "dtmf" -> RadioEngine.dtmf(m.optString("digits"))?.let(::pageError)
             "btAudio" -> {
                 config.bluetoothAudio = m.optBoolean("on")
@@ -249,7 +290,7 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
                     config.pttCodes = codes
                 }
             }
-            "mergeDone" -> getSharedPreferences(SEED_PREFS, MODE_PRIVATE).edit().clear().apply()
+            "mergeDone" -> getSharedPreferences(SEED_PREFS, MODE_PRIVATE).edit().remove("accounts").apply()
         }
     }
 
@@ -261,6 +302,7 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
             setSingleLine()
             inputType = when {
                 f.optBoolean("password") -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                f.optBoolean("decimal") -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
                 f.optBoolean("numeric") -> InputType.TYPE_CLASS_NUMBER
                 else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             }
@@ -290,7 +332,17 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
     private fun pageError(text: String) = post(msg("error").put("msg", text))
 
     private fun hardwarePtt(down: Boolean) {
-        if (down) RadioEngine.ptt(true)?.let(::pageError) else RadioEngine.ptt(false)
+        if (down) ptt(true)?.let(::pageError) else ptt(false)
+    }
+
+    /** One PTT for the mode on screen. A release always reaches both sides. */
+    private var talking = false
+    private fun ptt(on: Boolean): String? {
+        if (on) return (if (uhfWanted) UhfEngine.ptt(true) else RadioEngine.ptt(true)).also { talking = it == null }
+        UhfEngine.ptt(false)
+        if (talking) Tracker.beacon(true)
+        talking = false
+        return if (uhfWanted) null else RadioEngine.ptt(false)
     }
 
     private fun msg(type: String) = JSONObject().put("t", type)
@@ -303,6 +355,9 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
         .put("version", BuildConfig.VERSION_NAME)
         .put("micGain", config.micGainDb)
         .put("micSource", config.micSource)
+        .put("uhf", UhfEngine.available())
+        .put("track", Tracker.configJson())
+        .also { m -> uhfSeed()?.let { m.put("uhfZones", it) } }
         .also { m -> seedAccount()?.let { m.put("seed", it) } }
         .also { m -> mergeAccounts()?.let { m.put("merge", it) } }
 
@@ -310,6 +365,20 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
     private fun mergeAccounts(): JSONArray? {
         val raw = getSharedPreferences(SEED_PREFS, MODE_PRIVATE).getString("accounts", null) ?: return null
         return runCatching { JSONArray(raw) }.onFailure { Log.w(TAG, "Bad seed accounts", it) }.getOrNull()
+    }
+
+    /** Tracking server address and key pushed once via the omnilink_seed prefs file, so nobody types a long key on the radio. */
+    private fun seedTracker() {
+        val seed = getSharedPreferences(SEED_PREFS, MODE_PRIVATE)
+        val raw = seed.getString("tracker", null) ?: return
+        runCatching { Tracker.configure(JSONObject(raw)) }.onFailure { Log.w(TAG, "Bad tracker seed") }
+        seed.edit().remove("tracker").apply()
+    }
+
+    /** UHF zones pushed once via the omnilink_seed prefs file, used only when the page has none yet. */
+    private fun uhfSeed(): JSONArray? {
+        val raw = getSharedPreferences(SEED_PREFS, MODE_PRIVATE).getString("uhfZones", null) ?: return null
+        return runCatching { JSONArray(raw) }.onFailure { Log.w(TAG, "Bad UHF seed", it) }.getOrNull()
     }
 
     /** Account entered in the earlier native build, handed to the page on first run only. */
@@ -341,6 +410,12 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener {
     override fun onRadioState(json: String) = post(msg("state").put("s", JSONObject(json)))
 
     override fun onRadioLevels(rx: Int, tx: Int) = post(msg("level").put("rx", rx).put("tx", tx))
+
+    override fun onRadioError(text: String) = pageError(text)
+
+    override fun onTracker(state: JSONObject) = post(msg("track").put("s", state))
+
+    override fun onUhfState(json: String) = post(msg("uhf").put("s", JSONObject(json)))
 
     override fun onRadioText(text: String) = post(msg("text").put("text", text))
 

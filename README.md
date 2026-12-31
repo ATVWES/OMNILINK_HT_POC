@@ -15,6 +15,16 @@ An experimental Android push-to-talk client for HamVoIP/AllStar IAX2 nodes, adap
 
 This APK is debug-signed, not a production release. Builds made with a different signing key cannot update it in place. Test transmit, release and audio on your own radio before relying on it.
 
+## In testing: 1.4.0 (no download yet)
+
+This is on the `uhf-mode` branch and has not been released.
+
+- **UHF mode:** the account button also steps to the radio's own UHF module: up to 6 zones of 32 channels. **Settings → RF Settings** has channels, power and Repeat Mode, which passes audio between a UHF channel and an AllStar channel. Repeat Mode has not been tested on the air; leave it off until you have checked it.
+- **GPS tracking:** **Settings → GPS tracking** turns the radio's GPS on or off and sends its position to the APRS network (seen on aprs.fi), a private server, or both. SmartBeaconing, a fixed interval, and a position after every PTT release are supported. APRS needs an amateur call sign and your own passcode, and positions sent there are public. A GPS fix and a real APRS login have not been confirmed yet.
+- **APRS icon** on the main screen: grey off, amber waiting for GPS, green sent, red a problem.
+
+The GPS switch needs one permission per radio, granted over USB: `adb shell pm grant com.omnilink.ht android.permission.WRITE_SECURE_SETTINGS`. Without it, the switch opens Android's location page.
+
 ## What's new in 1.2.15
 
 - Restyled main screen for the 128x160 display.

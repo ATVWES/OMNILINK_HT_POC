@@ -23,6 +23,18 @@
     setMicGain: (db) => { st.micGain = Number(db) || 0; send({ t: 'micGain', db: st.micGain }); },
     getMicSource: () => st.micSource,
     setMicSource: (src) => { st.micSource = String(src); send({ t: 'micSource', src: st.micSource }); },
+    hasUhf: () => st.uhf,
+    uhfSeed: () => st.uhfZones,
+    uhfSeedDone: () => send({ t: 'uhfSeedDone' }),
+    uhfOn: (on) => send({ t: 'uhfOn', on: !!on }),
+    uhfChannel: (ch) => send({ t: 'uhfChannel', ch: ch || null }),
+    uhfConfig: (c) => send(Object.assign({ t: 'uhfConfig' }, c)),
+    uhfRelay: (on) => send({ t: 'uhfRelay', on: !!on }),
+    trackConfig: () => st.track,
+    setTrack: (c) => send(Object.assign({ t: 'trackConfig' }, c)),
+    setGps: (on) => send({ t: 'gpsPower', on: !!on }),
+    beaconNow: () => send({ t: 'beacon' }),
+    askTrack: () => send({ t: 'trackState' }),
     editText: (field) => send({ t: 'edit', field: field }),
     setPttCodes: (codes, learning) => send({ t: 'pttCodes', codes: codes || null, learning: !!learning }),
     reportChannelImport: (status, count) => send({ t: 'channelImportStatus', status: status, count: count }),
@@ -32,6 +44,7 @@
   let started = false;
   function start(m) {
     st.state = m.state || st.state; st.bt = !!m.bt; st.version = m.version || ''; st.micGain = Number(m.micGain) || 0; st.micSource = m.micSource || 'auto';
+    st.uhf = !!m.uhf; st.uhfZones = m.uhfZones || null; st.track = m.track || null;
     if (started) return;
     started = true;
     // Seed the account configured natively so the page's placeholder preset is never used.
@@ -61,6 +74,9 @@
     switch (m && m.t) {
       case 'init': start(m); break;
       case 'state': st.state = JSON.stringify(m.s); if (h) h.onState(m.s); break;
+      case 'uhf': if (h) h.onUhf(m.s); break;
+      case 'track': if (h) h.onTrack(m.s); break;
+      case 'trackConfig': st.track = m.c; if (h) h.onTrackConfig(); break;
       case 'level': if (h) h.onLevel(m.rx, m.tx); break;
       case 'text': if (h) h.onText(m.text); break;
       case 'button': if (h) h.onButton(m.state, m.code, m.key); break;

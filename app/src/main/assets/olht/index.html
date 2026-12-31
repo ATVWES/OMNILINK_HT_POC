@@ -36,6 +36,11 @@
   /* Channel name, large, with the callsign above it. */
   .inforow { flex: none; display: flex; align-items: center; justify-content: space-between; padding: calc(var(--u) * 5) calc(var(--u) * 6) calc(var(--u) * 3); font-size: calc(var(--u) * 11.5); }
   .call { min-width: 0; margin-left: calc(var(--u) * -4); padding: 0 calc(var(--u) * 4); color: #1fa2ff; text-shadow: 0 0 calc(var(--u) * 4) rgba(0, 132, 255, .85); letter-spacing: .09em; font: italic 900 calc(var(--u) * 20)/1.1 OmniLinkDisplay, Roboto, sans-serif; overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; }
+  /* APRS icon: grey off, amber waiting for GPS, green sent, red a problem, white for a moment as a position goes out. */
+  .aprs { flex: none; display: flex; align-items: center; margin-left: auto; padding-left: calc(var(--u) * 3); color: #5d6b7c; font-size: calc(var(--u) * 11.5); }
+  .aprs[hidden] { display: none; } .aprs b { font-weight: inherit; }
+  .aprs svg { width: calc(var(--u) * 10); height: calc(var(--u) * 14); margin-right: calc(var(--u) * 2); fill: currentColor; }
+  .aprs.wait { color: #ffb347; } .aprs.ok { color: #3ddc6b; } .aprs.bad { color: #ff5b4d; } .aprs.now { color: #fff; }
   #userCount { flex: none; margin-left: calc(var(--u) * 8); color: var(--trace); }
   /* Low-density radio screens: a glow is wider than the letter strokes, so drop it for crisp text. */
   @media (max-resolution: 0.99dppx) { .call { text-shadow: none; } }
@@ -138,6 +143,10 @@
   .modal .chrow .t { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
   .modal .chrow .id { flex: none; margin-left: 8px; color: var(--dim); font-size: 13px; }
   .modal .chrow.on { border-color: #2fd26a; background: #10261a; } .modal .chrow.on .id { color: var(--green); }
+  #reRxTone, #reTxTone { margin-top: 6px; } #gpState { white-space: pre-line; color: var(--text); }
+  /* UHF rows: name with the frequency under it, so neither is cut short on the radio's narrow screen. */
+  #rfList .chrow { flex-wrap: wrap; } #rfList .chrow .t { flex: 1 1 60%; } #rfList .chrow .id { flex: 1 0 100%; margin: 2px 0 0 26px; text-align: left; }
+  @media (max-width: 260px) { .modal .sethead h3 { min-width: 0; margin: 0 4px; font-size: 13px; } .modal .sethead button { padding: 6px 8px; } }
   .modal h3, .modal button, .fptt { font-family: OmniLinkDisplay, Roboto, sans-serif; font-weight: 900; font-style: italic; text-transform: uppercase; letter-spacing: .04em; }
   .modal h3 { font-size: 15px; }
   .modal .sethead button, .modal .btns button, .modal .opts3 button, .modal .acrow button { font-size: 12px; }
@@ -158,12 +167,12 @@
   <div class="topbar">
     <div class="acct lcd" id="acctName"></div><div class="status lcd" id="status"><span id="statusText">Starting&hellip;</span></div>
   </div>
-  <div class="inforow lcd"><span class="call" id="call">OMNILINK</span><span id="userCount"></span></div>
+  <div class="inforow lcd"><span class="call" id="call">OMNILINK</span><span class="aprs" id="aprsIcon" role="img" hidden><svg viewBox="0 0 10 14" aria-hidden="true"><path fill-rule="evenodd" d="M5 0a5 5 0 0 1 5 5c0 3.4-5 9-5 9S0 8.4 0 5a5 5 0 0 1 5-5zm0 3a2 2 0 1 0 0 4 2 2 0 0 0 0-4z"/></svg><b></b></span><span id="userCount"></span></div>
   <div class="linkline" id="linkline"><button type="button" class="arr" id="chPrev" tabindex="-1" aria-label="Previous channel">&#9664;</button><span id="linkText">NO CHANNELS</span><button type="button" class="arr" id="chNext" tabindex="-1" aria-label="Next channel">&#9654;</button></div>
   <div class="meterrow">
     <button class="acctbtn" id="acctBtn" type="button" tabindex="-1" aria-label="Next account">A</button>
     <div class="meter"><div class="track" id="track"></div><div class="leds" id="leds"></div></div>
-    <div class="vol lcd">VOL<div><i id="volBar"></i></div></div>
+    <div class="vol lcd"><span id="volName">VOL</span><div><i id="volBar"></i></div></div>
   </div>
   <div class="strip lcd" id="strip"><span id="modeText"></span><span id="chanText"></span></div>
   <div class="scope"><canvas id="scope"></canvas>
@@ -183,9 +192,11 @@
 
     <div class="setview" id="view-menu">
       <button type="button" class="menuitem" data-view="acct">Accounts</button>
+      <button type="button" class="menuitem" id="rfMenu" data-view="rf">RF Settings</button>
       <button type="button" class="menuitem" data-view="nodes">Nodes &amp; DTMF</button>
       <button type="button" class="menuitem" data-view="bt">Buttons &amp; Bluetooth</button>
       <button type="button" class="menuitem" data-view="fptt">Floating PTT</button>
+      <button type="button" class="menuitem" id="gpsMenu" data-view="gps">GPS tracking</button>
       <button type="button" class="menuitem" id="advBtn">Audio &amp; advanced</button>
       <label for="micGain">Mic gain</label>
       <select id="micGain"><option value="0">0 dB</option><option value="3">+3 dB</option><option value="6">+6 dB</option><option value="9">+9 dB</option><option value="12">+12 dB</option><option value="15">+15 dB</option><option value="18">+18 dB</option><option value="21">+21 dB</option><option value="24">+24 dB</option></select>
@@ -218,12 +229,91 @@
       <p class="note">Link / Unlink send *3 / *1 plus the node number to your HamVoIP node over the IAX link. The screen shows the nodes you linked from this app.</p>
     </div>
 
+    <div class="setview" id="view-rf">
+      <button type="button" class="menuitem" id="rfChans">1. Channels</button>
+      <button type="button" class="menuitem" data-view="rfpwr">2. Power settings</button>
+      <button type="button" class="menuitem" data-view="rfrep">3. Repeat mode</button>
+      <button type="button" class="wide hot" id="rfMode">Switch to UHF mode</button>
+      <p class="note" id="rfNote"></p>
+    </div>
+
+    <div class="setview" id="view-rfpwr">
+      <label for="rfPower">Transmit power</label>
+      <select id="rfPower"><option value="chan">Per channel</option><option value="low">Always low</option><option value="high">Always high</option></select>
+      <label for="rfLimit">Transmit time limit</label>
+      <select id="rfLimit"><option value="30">30 seconds</option><option value="60">60 seconds</option><option value="90">90 seconds</option><option value="120">2 minutes</option><option value="180">3 minutes</option></select>
+      <label class="chk"><input type="checkbox" id="rfSave"> Battery saver while listening</label>
+      <p class="note">The time limit stops a stuck button from keeping the radio on the air.</p>
+    </div>
+
+    <div class="setview" id="view-rfrep">
+      <label class="chk"><input type="checkbox" id="rpOn"> Repeat mode on</label>
+      <label for="rpZone">RF zone</label><select id="rpZone"></select>
+      <label for="rpChan">RF channel</label><select id="rpChan"></select>
+      <label for="rpAcct">PoC account</label><select id="rpAcct"></select>
+      <label for="rpNode">PoC channel</label><select id="rpNode"></select>
+      <label class="chk"><input type="checkbox" id="rpMon"> Hear the relay on the speaker</label>
+      <p class="note">What the radio hears on the RF channel goes to the PoC channel, and the other way round. PTT is off while repeating. Link only services that may be joined on the air: do not join ham and GMRS.</p>
+    </div>
+
     <div class="setview" id="view-bt">
       <div id="btMap"></div>
       <button type="button" class="wide" id="btClear">Clear all button assignments</button>
       <label class="chk"><input type="checkbox" id="btAudio"> Use Bluetooth headset / speaker-mic for audio</label>
       <p class="note">Pair the Bluetooth device in Android settings first. When on, RX audio and the PTT microphone use the Bluetooth headset.</p>
       <button type="button" class="wide" id="btAdv">Raw button capture &amp; OEM PTT intents</button>
+    </div>
+
+    <div class="setview" id="view-gps">
+      <label class="chk"><input type="checkbox" id="gpMain"> Radio GPS on</label>
+      <label class="chk"><input type="checkbox" id="gpOn"> Send my location</label>
+      <p class="note" id="gpState"></p>
+      <button type="button" class="menuitem" data-view="aprs">1. APRS</button>
+      <button type="button" class="menuitem" data-view="beacon">2. Beaconing</button>
+      <button type="button" class="menuitem" data-view="gpsrv">3. Private server</button>
+      <button type="button" class="wide" id="gpNow">Beacon now</button>
+      <p class="note">Radio GPS is the main switch: off means off for every app on this radio. Points are saved while there is no signal.</p>
+    </div>
+
+    <div class="setview" id="view-aprs">
+      <label for="apOn">Send To</label>
+      <select id="apOn"><option value="off">Off</option><option value="direct">APRS.fi</option><option value="private">Private Server</option><option value="both">Both</option></select>
+      <label for="apCall">Ham call and SSID</label><input id="apCall" maxlength="9" placeholder="W1AW-9">
+      <label for="apSym">Symbol</label>
+      <select id="apSym"><option value="/&gt;">Car</option><option value="/k">Truck</option><option value="/j">Jeep</option><option value="/v">Van</option><option value="/u">18-wheeler</option><option value="/&lt;">Motorcycle</option><option value="/b">Bicycle</option><option value="/[">Person</option><option value="/s">Boat</option><option value="/R">RV</option><option value="/-">House</option></select>
+      <label for="apText">Comment</label><input id="apText" maxlength="36" placeholder="146.520MHz">
+      <label class="chk"><input type="checkbox" id="apMice"> Mic-E (short packets)</label>
+      <label for="apStat">Mic-E status</label>
+      <select id="apStat"><option>Off Duty</option><option>En Route</option><option>In Service</option><option>Returning</option><option>Committed</option><option>Special</option></select>
+      <div id="apDirect">
+        <label for="apPass">APRS passcode</label><input id="apPass" type="password" inputmode="numeric" maxlength="5" autocomplete="off">
+        <label for="apHost">APRS server</label><input id="apHost" maxlength="120">
+        <label for="apPort">Port</label><input id="apPort" inputmode="numeric" maxlength="5">
+      </div>
+      <p class="note">APRS.fi positions are public. Private Server positions are only for you.</p>
+    </div>
+
+    <div class="setview" id="view-beacon">
+      <label class="chk"><input type="checkbox" id="bcSmart"> SmartBeaconing</label>
+      <div id="bcSmartBox">
+        <label for="bcHigh">High speed</label><select id="bcHigh"><option value="40">40 mph</option><option value="50">50 mph</option><option value="60">60 mph</option><option value="70">70 mph</option><option value="80">80 mph</option></select>
+        <label for="bcFast">Send every, at high speed</label><select id="bcFast"><option value="60">60 seconds</option><option value="90">90 seconds</option><option value="120">120 seconds</option><option value="180">180 seconds</option></select>
+        <label for="bcLow">Low speed</label><select id="bcLow"><option value="3">3 mph</option><option value="5">5 mph</option><option value="8">8 mph</option><option value="10">10 mph</option></select>
+        <label for="bcSlow">Send every, when stopped</label><select id="bcSlow"><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="20">20 minutes</option><option value="30">30 minutes</option></select>
+        <label for="bcTurn">Turn angle</label><select id="bcTurn"><option value="20">20&deg;</option><option value="25">25&deg;</option><option value="28">28&deg;</option><option value="30">30&deg;</option><option value="40">40&deg;</option></select>
+      </div>
+      <div id="bcFixedBox">
+        <label for="bcEvery">While moving, send every</label>
+        <select id="bcEvery"><option value="60">1 minute</option><option value="120">2 minutes</option><option value="180">3 minutes</option><option value="240">4 minutes</option><option value="300">5 minutes</option><option value="600">10 minutes</option></select>
+      </div>
+      <label class="chk"><input type="checkbox" id="bcPtt"> Send after every PTT</label>
+      <p class="note">SmartBeaconing sends more often at speed and at corners, and rarely when stopped. These times are for the map and APRS.</p>
+    </div>
+
+    <div class="setview" id="view-gpsrv">
+      <label for="gpUrl">Server address</label><input id="gpUrl" maxlength="120" placeholder="https://">
+      <label for="gpKey">Radio key</label><input id="gpKey" type="password" maxlength="100" autocomplete="off">
+      <p class="note">For your own private map. Used when Send To is Private Server or Both.</p>
     </div>
 
     <div class="setview" id="view-fptt">
@@ -287,6 +377,37 @@
   </form>
 </div>
 
+<div class="modal" id="rfModal">
+  <form id="rfForm" autocomplete="off">
+    <div class="sethead"><button type="button" id="rfBack">&#8249; Back</button><h3 id="rfTitle">UHF channels</h3></div>
+    <label for="rfZone">Zone</label><select id="rfZone"></select>
+    <div id="rfList"></div>
+    <button type="button" class="wide" id="rfAdd">+ Add channel</button>
+    <label for="rfZoneName">Zone name</label><input id="rfZoneName" maxlength="12">
+    <p class="note">Select a channel to use it. Hold Select (or long-press) to edit or delete. Up to 32 channels in each zone.</p>
+  </form>
+</div>
+
+<div class="modal" id="rfEdModal">
+  <form id="rfEdForm" autocomplete="off">
+    <h3 id="rfEdTitle">Add UHF channel</h3>
+    <label for="reName">Name</label><input id="reName" maxlength="16" placeholder="GMRS 2">
+    <label for="reRx">Receive MHz</label><input id="reRx" inputmode="decimal" maxlength="9" placeholder="462.5875">
+    <label for="reTx">Transmit MHz</label><input id="reTx" inputmode="decimal" maxlength="9" placeholder="same as receive">
+    <label for="reRxType">Receive tone</label>
+    <select id="reRxType"><option value="none">None</option><option value="ctcss">CTCSS</option><option value="dcsn">DCS normal</option><option value="dcsi">DCS inverted</option></select>
+    <input id="reRxTone" inputmode="decimal" maxlength="5" placeholder="141.3" aria-label="Receive tone value">
+    <label for="reTxType">Transmit tone</label>
+    <select id="reTxType"><option value="none">None</option><option value="ctcss">CTCSS</option><option value="dcsn">DCS normal</option><option value="dcsi">DCS inverted</option></select>
+    <input id="reTxTone" inputmode="decimal" maxlength="5" placeholder="141.3" aria-label="Transmit tone value">
+    <label for="reBw">Bandwidth</label><select id="reBw"><option value="1">Wide (25 kHz)</option><option value="0">Narrow (12.5 kHz)</option></select>
+    <label for="rePwr">Power</label><select id="rePwr"><option value="1">High</option><option value="0">Low</option></select>
+    <label for="reSq">Squelch</label>
+    <select id="reSq"><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select>
+    <div class="btns"><button type="button" class="cancel" id="reCancel">Cancel</button><button type="button" class="danger" id="reDelete">Delete</button><button type="submit" class="save">Save</button></div>
+  </form>
+</div>
+
 <div class="modal" id="chEdModal">
   <form id="chEdForm" autocomplete="off">
     <h3 id="chEdTitle">Add channel</h3>
@@ -296,6 +417,7 @@
   </form>
 </div>
 
+<script src="rf.js"></script>
 <script src="bridge.js"></script>
 </body>
 </html>

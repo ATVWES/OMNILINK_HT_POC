@@ -29,6 +29,7 @@ object RadioEngine : IaxClient.Listener {
         fun onRadioState(json: String)
         fun onRadioLevels(rx: Int, tx: Int)
         fun onRadioText(text: String)
+        fun onRadioError(text: String)
     }
 
     var listener: Listener? = null
@@ -62,6 +63,9 @@ object RadioEngine : IaxClient.Listener {
     private var remoteKeyed = false
 
     @Volatile private var transmitting = false
+    val isTransmitting get() = transmitting
+    /** This transmission carries UHF receive audio instead of the microphone (Repeat Mode). */
+    @Volatile private var relayTx = false
     @Volatile private var releaseRequested = false
     private var txThread: Thread? = null
     private val dtmfQueue = LinkedBlockingQueue<String>()
@@ -133,7 +137,14 @@ object RadioEngine : IaxClient.Listener {
     }
 
     /** Returns an error message, or null when TX started/stopped. */
-    fun ptt(on: Boolean): String? {
+    fun ptt(on: Boolean): String? = talk(on, false)
+
+    /** Repeat Mode: sends what the UHF side is receiving to the node. */
+    fun relayPtt(on: Boolean) {
+        if (on) { if (!transmitting) talk(true, true) } else if (relayTx) talk(false, true)
+    }
+
+    private fun talk(on: Boolean, relay: Boolean): String? {
         if (!on) {
             if (transmitting) releaseRequested = true
             transmitting = false
@@ -146,6 +157,7 @@ object RadioEngine : IaxClient.Listener {
             return "Microphone permission is off"
         }
         releaseRequested = false
+        relayTx = relay
         transmitting = true
         rxQueue.clear()
         txThread = Thread({ txLoop() }, "ptt-tx").apply { priority = Thread.MAX_PRIORITY; start() }
@@ -252,17 +264,18 @@ object RadioEngine : IaxClient.Listener {
         var keyed = false
         var chirp: SpeakerAmp.Chirp? = null
         val pressedAt = SystemClock.elapsedRealtime()
+        val relay = relayTx   // the UHF side has already set the audio switches
         try {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
-            MicRoute.toAndroid()
+            if (!relay) MicRoute.toAndroid()
             // Key the node and chirp first; the mic is opened while the chirp plays and starts recording after it.
             client.startTalkspurt()
             keyed = true
             if (dtmfPtt) sendDigits("*99") else client.sendRadioKey(true)
-            if (transmitting) chirp = SpeakerAmp.startChirp(app, communicationAudio)
+            if (transmitting && !relay) chirp = SpeakerAmp.startChirp(app, communicationAudio)
             val chirpMs = SystemClock.elapsedRealtime() - pressedAt
             Thread.sleep(MIC_SWITCH_SETTLE_MS)
-            val sources = when (micSource) {
+            val sources = when (if (relay) "mic" else micSource) {
                 "mic" -> listOf("MIC" to MediaRecorder.AudioSource.MIC)
                 "voice_rec" -> listOf("VOICE_RECOGNITION" to MediaRecorder.AudioSource.VOICE_RECOGNITION, "MIC" to MediaRecorder.AudioSource.MIC)
                 "camcorder" -> listOf("CAMCORDER" to MediaRecorder.AudioSource.CAMCORDER, "MIC" to MediaRecorder.AudioSource.MIC)
@@ -290,7 +303,7 @@ object RadioEngine : IaxClient.Listener {
                 if (off < FRAME) continue
                 frames++
                 rawPeak = max(rawPeak, levelOf(frame))
-                val g = micGain
+                val g = if (relay) 1f else micGain
                 if (g != 1f) for (i in frame.indices) frame[i] = (frame[i] * g).toInt().coerceIn(-32768, 32767).toShort()
                 txLevel = max(txLevel, levelOf(frame))
                 client.sendVoice(G711.encode(frame))
@@ -304,9 +317,9 @@ object RadioEngine : IaxClient.Listener {
             Log.i(TAG, "TX done source=$srcName frames=$frames rawPeakLevel=$rawPeak/100 gain=${"%.1f".format(micGain)}x")
             runCatching { rec?.stop() }
             rec?.release()
-            MicRoute.restore()
+            if (!relay) MicRoute.restore()
             if (keyed) runCatching { if (dtmfPtt) sendDigits("#") else client.sendRadioKey(false) }
-            if (keyed && releaseRequested && wanted && client.state == IaxClient.State.CONNECTED) {
+            if (!relay && keyed && releaseRequested && wanted && client.state == IaxClient.State.CONNECTED) {
                 SpeakerAmp.beep(if (communicationAudio) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC)
             }
             publishState()
@@ -375,15 +388,15 @@ object RadioEngine : IaxClient.Listener {
                     if (idleSince == 0L) idleSince = System.currentTimeMillis()
                     if (rxActive && System.currentTimeMillis() - idleSince > RX_HANG_MS) {
                         rxActive = false
-                        SpeakerAmp.rxStop(app)
+                        rxAudio(false)
                     }
                     continue
                 }
                 if (!rxActive) {
                     rxActive = true
-                    SpeakerAmp.rxStart(app)
+                    rxAudio(true)
                     ampCheckAt = System.currentTimeMillis() + AMP_CHECK_MS
-                } else if (!transmitting && System.currentTimeMillis() >= ampCheckAt) {
+                } else if (!UhfEngine.active && !transmitting && System.currentTimeMillis() >= ampCheckAt) {
                     // The launcher mutes the amp on every PTT release, also in the middle of a long RX burst.
                     ampCheckAt = System.currentTimeMillis() + AMP_CHECK_MS
                     SpeakerAmp.keepOn(app)
@@ -397,9 +410,14 @@ object RadioEngine : IaxClient.Listener {
         } catch (e: Exception) {
             Log.w(TAG, "RX playback stopped: ${e.message}")
         }
-        if (rxActive) SpeakerAmp.rxStop(app)
+        if (rxActive) rxAudio(false)
         runCatching { t.stop() }
         t.release()
+    }
+
+    /** In UHF mode the UHF side owns the speaker and may relay this audio; otherwise tell the factory launcher. */
+    private fun rxAudio(on: Boolean) {
+        if (UhfEngine.active) UhfEngine.networkAudio(on) else if (on) SpeakerAmp.rxStart(app) else SpeakerAmp.rxStop(app)
     }
 
     private fun stopPlayback() {
