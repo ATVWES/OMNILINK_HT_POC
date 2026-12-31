@@ -11,6 +11,7 @@
     radioConnect: (json) => { send({ t: 'connect', json: String(json) }); return ''; },
     radioDisconnect: () => send({ t: 'disconnect' }),
     radioPtt: (on) => { send({ t: 'ptt', on: !!on }); return ''; },
+    askKeyed: (node) => send({ t: 'askKeyed', node: String(node) }),
     radioDtmf: (digits) => { send({ t: 'dtmf', digits: String(digits) }); return ''; },
     radioState: () => st.state,
     describeNode: () => '',
@@ -24,7 +25,9 @@
     getMicSource: () => st.micSource,
     setMicSource: (src) => { st.micSource = String(src); send({ t: 'micSource', src: st.micSource }); },
     hasUhf: () => st.uhf,
+    hasDmr: () => st.dmr,
     uhfSeed: () => st.uhfZones,
+    dmrSeed: () => st.dmrContacts,
     uhfSeedDone: () => send({ t: 'uhfSeedDone' }),
     uhfOn: (on) => send({ t: 'uhfOn', on: !!on }),
     uhfChannel: (ch) => send({ t: 'uhfChannel', ch: ch || null }),
@@ -44,7 +47,7 @@
   let started = false;
   function start(m) {
     st.state = m.state || st.state; st.bt = !!m.bt; st.version = m.version || ''; st.micGain = Number(m.micGain) || 0; st.micSource = m.micSource || 'auto';
-    st.uhf = !!m.uhf; st.uhfZones = m.uhfZones || null; st.track = m.track || null;
+    st.uhf = !!m.uhf; st.dmr = !!m.dmr; st.uhfZones = m.uhfZones || null; st.dmrContacts = m.dmrContacts || null; st.track = m.track || null;
     if (started) return;
     started = true;
     // Seed the account configured natively so the page's placeholder preset is never used.

@@ -173,6 +173,8 @@ object RadioEngine : IaxClient.Listener {
         return null
     }
 
+    fun askKeyed(node: String) = client.askKeyed(node, account?.callerId.orEmpty())
+
     fun stateJson(): String = JSONObject()
         .put("state", state.name.lowercase())
         .put("detail", detail)

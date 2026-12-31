@@ -31,11 +31,28 @@
     const m = /^D(\d{3})([NI])$/.exec(t || '');
     return m ? { type: m[2] === 'I' ? 'dcsi' : 'dcsn', value: m[1] } : { type: t ? 'ctcss' : 'none', value: t || '' };
   }
+  // DMR part of a channel; null when the module can't use it. `to` is a talkgroup or, for a private call, a radio's ID.
+  const MAX_ID = 16776415, MAX_GROUPS = 32;
+  const dmrId = (v) => (/^\d{1,8}$/.test(String(v == null ? '' : v).trim()) && Number(v) >= 1 && Number(v) <= MAX_ID ? Number(v) : 0);
+  function dmr(d) {
+    if (!d || typeof d !== 'object') return null;
+    const call = ['group', 'private', 'all'].indexOf(d.call) >= 0 ? d.call : 'group';
+    const cc = Number(d.cc), slot = Number(d.slot), to = call === 'all' ? 0 : dmrId(d.to), groups = (Array.isArray(d.groups) ? d.groups : []).map(dmrId);
+    if (!(cc >= 0 && cc <= 15 && cc % 1 === 0) || (slot !== 1 && slot !== 2) || (call !== 'all' && !to) || groups.indexOf(0) >= 0) return null;
+    // The talkgroup in use counts as one of the 32 the module listens to.
+    const extra = groups.filter((g, i) => groups.indexOf(g) === i && !(call === 'group' && g === to));
+    return extra.length > MAX_GROUPS - 1 ? null : { cc: cc, slot: slot, call: call, to: to, groups: extra };
+  }
+  const dmrLabel = (d) => (d.call === 'all' ? 'All call' : (d.call === 'group' ? 'TG ' : 'ID ') + d.to);
   const toneOk = (t) => { const p = toneParts(t); return tone(p.type, p.value) === t; };
 
   function channel(c) {
     if (!c || typeof c !== 'object') return null;
     const rx = freq(c.rx), tx = freq(c.tx), sq = Number(c.sq);
+    if (c.dmr) {
+      const d = dmr(c.dmr);
+      return rx && tx && d ? { name: String(c.name || '').trim().slice(0, 16), rx: rx, tx: tx, rxTone: '', txTone: '', wide: false, sq: 2, high: !!c.high, dmr: d } : null;
+    }
     if (!rx || !tx || !toneOk(c.rxTone || '') || !toneOk(c.txTone || '')) return null;
     return { name: String(c.name || '').trim().slice(0, 16), rx: rx, tx: tx, rxTone: c.rxTone || '', txTone: c.txTone || '',
       wide: c.wide !== false, sq: sq >= 0 && sq <= 9 ? Math.floor(sq) : 2, high: !!c.high };
@@ -50,9 +67,27 @@
     }
     return out;
   }
+  // People by DMR ID, one name each.
+  function contacts(list) {
+    const seen = {};
+    return (Array.isArray(list) ? list : []).map((c) => ({ id: dmrId(c && c.id), name: String((c && c.name) || '').trim().slice(0, 16) }))
+      .filter((c) => c.id && c.name && !seen[c.id] && (seen[c.id] = true)).slice(0, 200);
+  }
+  const contactName = (list, id) => (list.find((c) => id && c.id === id) || { name: '' }).name;
+  // Puts zones pushed from outside into empty places; a zone name that is already there is left alone.
+  function merge(list, extra) {
+    let added = 0;
+    zones(extra).forEach((z) => {
+      if (!z.channels.length || list.some((x) => x.channels.length && x.name.toLowerCase() === z.name.toLowerCase())) return;
+      const i = list.findIndex((x) => !x.channels.length);
+      if (i >= 0) { list[i] = z; added++; }
+    });
+    return added;
+  }
   // What goes to the module, after the power setting: 'chan' (each channel's own), 'low' or 'high'.
-  const wire = (c, power) => ({ wide: c.wide, rx: c.rx, tx: c.tx, rxTone: c.rxTone, txTone: c.txTone, sq: c.sq,
+  const wire = (c, power) => Object.assign(c.dmr ? { dmr: c.dmr } : {}, { wide: c.wide, rx: c.rx, tx: c.tx, rxTone: c.rxTone, txTone: c.txTone, sq: c.sq,
     high: power === 'low' ? false : power === 'high' ? true : c.high });
 
-  root.OLRF = { ZONES: ZONES, MAX_CH: MAX_CH, MIN: MIN, MAX: MAX, freq: freq, show: show, tone: tone, toneParts: toneParts, channel: channel, zones: zones, wire: wire };
+  root.OLRF = { ZONES: ZONES, MAX_CH: MAX_CH, MIN: MIN, MAX: MAX, freq: freq, show: show, tone: tone, toneParts: toneParts, channel: channel, zones: zones, wire: wire,
+    dmr: dmr, dmrId: dmrId, dmrLabel: dmrLabel, merge: merge, contacts: contacts, contactName: contactName };
 })(typeof window !== 'undefined' ? window : globalThis);

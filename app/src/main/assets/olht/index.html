@@ -66,6 +66,7 @@
 
   /* Blue strip: what the radio is doing, and the channel number. */
   .strip { flex: none; display: flex; justify-content: space-between; align-items: center; height: calc(var(--u) * 21); padding: 0 calc(var(--u) * 6); background: var(--bar); font-size: calc(var(--u) * 15); }
+  #modeText { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } #chanText { flex: none; }
   .strip.tx { background: #a3160f; } .strip.rx { background: #17683a; } .strip.err { background: #6b3a10; }
 
   /* Received audio: still when quiet, lights up in place. */
@@ -235,6 +236,15 @@
       <button type="button" class="menuitem" data-view="rfrep">3. Repeat mode</button>
       <button type="button" class="wide hot" id="rfMode">Switch to UHF mode</button>
       <p class="note" id="rfNote"></p>
+      <div id="rfDmr"><button type="button" class="menuitem" data-view="rfdmr">4. DMR contacts</button>
+      <label for="rfDmrId">My DMR ID (needed to talk on DMR)</label><input id="rfDmrId" inputmode="numeric" maxlength="8" placeholder="not set"></div>
+    </div>
+
+    <div class="setview" id="view-rfdmr">
+      <div id="dcList"></div>
+      <div class="row"><div><input id="dcName" maxlength="16" placeholder="Name" aria-label="Contact name"></div><div><input id="dcId" inputmode="numeric" maxlength="8" placeholder="DMR ID" aria-label="Contact DMR ID"></div></div>
+      <button type="button" class="wide" id="dcAdd">+ Save contact</button>
+      <p class="note">On DMR the status line shows the name of whoever is talking. Saving an ID again changes its name.</p>
     </div>
 
     <div class="setview" id="view-rfpwr">
@@ -392,8 +402,10 @@
   <form id="rfEdForm" autocomplete="off">
     <h3 id="rfEdTitle">Add UHF channel</h3>
     <label for="reName">Name</label><input id="reName" maxlength="16" placeholder="GMRS 2">
+    <div id="reKindRow"><label for="reKind">Type</label><select id="reKind"><option value="fm">Analog</option><option value="dmr">DMR digital</option></select></div>
     <label for="reRx">Receive MHz</label><input id="reRx" inputmode="decimal" maxlength="9" placeholder="462.5875">
     <label for="reTx">Transmit MHz</label><input id="reTx" inputmode="decimal" maxlength="9" placeholder="same as receive">
+    <div id="reFm">
     <label for="reRxType">Receive tone</label>
     <select id="reRxType"><option value="none">None</option><option value="ctcss">CTCSS</option><option value="dcsn">DCS normal</option><option value="dcsi">DCS inverted</option></select>
     <input id="reRxTone" inputmode="decimal" maxlength="5" placeholder="141.3" aria-label="Receive tone value">
@@ -401,9 +413,17 @@
     <select id="reTxType"><option value="none">None</option><option value="ctcss">CTCSS</option><option value="dcsn">DCS normal</option><option value="dcsi">DCS inverted</option></select>
     <input id="reTxTone" inputmode="decimal" maxlength="5" placeholder="141.3" aria-label="Transmit tone value">
     <label for="reBw">Bandwidth</label><select id="reBw"><option value="1">Wide (25 kHz)</option><option value="0">Narrow (12.5 kHz)</option></select>
-    <label for="rePwr">Power</label><select id="rePwr"><option value="1">High</option><option value="0">Low</option></select>
     <label for="reSq">Squelch</label>
     <select id="reSq"><option>0</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select>
+    </div>
+    <div id="reDmr">
+      <label for="reCc">Color code</label><select id="reCc"></select>
+      <label for="reSlot">Time slot</label><select id="reSlot"><option value="1">1</option><option value="2">2</option></select>
+      <label for="reCall">Call type</label><select id="reCall"><option value="group">Group (talkgroup)</option><option value="private">Private (one radio)</option><option value="all">All call</option></select>
+      <div id="reToRow"><label for="reTo" id="reToLabel">Talkgroup</label><input id="reTo" inputmode="numeric" maxlength="8" placeholder="99"></div>
+      <label for="reGroups">Also listen to talkgroups</label><input id="reGroups" maxlength="200" placeholder="91, 3100">
+    </div>
+    <label for="rePwr">Power</label><select id="rePwr"><option value="1">High</option><option value="0">Low</option></select>
     <div class="btns"><button type="button" class="cancel" id="reCancel">Cancel</button><button type="button" class="danger" id="reDelete">Delete</button><button type="submit" class="save">Save</button></div>
   </form>
 </div>

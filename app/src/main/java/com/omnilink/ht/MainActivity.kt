@@ -247,7 +247,7 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
             "uhfChannel" -> m.optJSONObject("ch").let { if (it == null) UhfEngine.clearChannel() else UhfEngine.channel(it)?.let(::pageError) }
             "uhfConfig" -> UhfEngine.config(m)
             "uhfRelay" -> UhfEngine.relay(m.optBoolean("on"))
-            "uhfSeedDone" -> getSharedPreferences(SEED_PREFS, MODE_PRIVATE).edit().remove("uhfZones").apply()
+            "uhfSeedDone" -> getSharedPreferences(SEED_PREFS, MODE_PRIVATE).edit().remove("uhfZones").remove("dmrContacts").apply()
             "gpsPower" -> {
                 // Without the one-time permission, open Android's own location page instead.
                 if (!Tracker.setGps(m.optBoolean("on"))) runCatching { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
@@ -262,6 +262,7 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
             "beacon" -> (Tracker.beacon(false) ?: "Sending your position").let(::pageError)
             "trackState" -> Tracker.publishNow()
             "dtmf" -> RadioEngine.dtmf(m.optString("digits"))?.let(::pageError)
+            "askKeyed" -> RadioEngine.askKeyed(m.optString("node"))
             "btAudio" -> {
                 config.bluetoothAudio = m.optBoolean("on")
                 applyAudioRouting()
@@ -355,9 +356,9 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
         .put("version", BuildConfig.VERSION_NAME)
         .put("micGain", config.micGainDb)
         .put("micSource", config.micSource)
-        .put("uhf", UhfEngine.available())
+        .put("uhf", UhfEngine.available()).put("dmr", UhfEngine.dmr)
         .put("track", Tracker.configJson())
-        .also { m -> uhfSeed()?.let { m.put("uhfZones", it) } }
+        .also { m -> seedList("uhfZones")?.let { m.put("uhfZones", it) }; seedList("dmrContacts")?.let { m.put("dmrContacts", it) } }
         .also { m -> seedAccount()?.let { m.put("seed", it) } }
         .also { m -> mergeAccounts()?.let { m.put("merge", it) } }
 
@@ -375,9 +376,9 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
         seed.edit().remove("tracker").apply()
     }
 
-    /** UHF zones pushed once via the omnilink_seed prefs file, used only when the page has none yet. */
-    private fun uhfSeed(): JSONArray? {
-        val raw = getSharedPreferences(SEED_PREFS, MODE_PRIVATE).getString("uhfZones", null) ?: return null
+    /** UHF zones or DMR contacts pushed once via the omnilink_seed prefs file; the page adds the ones it does not have yet. */
+    private fun seedList(key: String): JSONArray? {
+        val raw = getSharedPreferences(SEED_PREFS, MODE_PRIVATE).getString(key, null) ?: return null
         return runCatching { JSONArray(raw) }.onFailure { Log.w(TAG, "Bad UHF seed", it) }.getOrNull()
     }
 

@@ -2,7 +2,7 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const K = { acct: 'olht.accounts', idx: 'olht.account', auto: 'olht.auto', fav: 'olht.favorites', dtmf: 'olht.dtmf',
-              map: 'olht.btMap', fp: 'olht.floatPtt', links: 'olht.links', uhf: 'olht.uhf', zones: 'olht.uhfZones' };
+              map: 'olht.btMap', fp: 'olht.floatPtt', links: 'olht.links', uhf: 'olht.uhf', zones: 'olht.uhfZones', people: 'olht.dmrContacts' };
   const NODE_RE = /^\d{3,7}$/;
   const DTMF_RE = /^[0-9*#A-D]{1,32}$/;
   const HOST_RE = /^[A-Za-z0-9.:\-\[\]]{1,253}$/;
@@ -34,6 +34,8 @@
     rep: { on: false, zone: 0, chan: 0, acct: 0, node: '', mon: false } }, load(K.uhf, {}));
   if (!hasUhf) U.mode = false;
   let zoneList = RF ? RF.zones(load(K.zones, null) || (N.uhfSeed && N.uhfSeed())) : [];
+  let people = RF ? RF.contacts((load(K.people, null) || []).concat((N.dmrSeed && N.dmrSeed()) || [])) : [];
+  const savePeople = () => save(K.people, people);
   let uhfState = { on: false, ready: false, rx: 0, signal: 0, tx: false, relay: false, detail: '' };
   const saveU = () => save(K.uhf, U);
   const saveZones = () => save(K.zones, zoneList);
@@ -363,7 +365,7 @@
   const uhfChan = () => uhfChans()[uhfIdx()] || null;
   function sendUhf() {
     const c = uhfChan();
-    N.uhfConfig({ save: U.save, limit: U.limit, monitor: !!U.rep.mon });
+    N.uhfConfig({ save: U.save, limit: U.limit, monitor: !!U.rep.mon, dmrId: RF.dmrId(U.dmrId) });
     N.uhfChannel(c ? RF.wire(c, U.power) : null);
   }
   function enterUhf() {
@@ -444,6 +446,7 @@
   };
   const zoneOptions = () => zoneList.map((z, i) => [i, (i + 1) + '  ' + z.name + '  (' + z.channels.length + ')']);
   const uhfName = (c) => c.name || RF.show(c.rx);
+  const hasDmr = hasUhf && !!(N.hasDmr && N.hasDmr());
   function paintRfChannels() {
     const z = zoneList[rfZoneIdx], box = $('rfList');
     options($('rfZone'), zoneOptions(), rfZoneIdx);
@@ -453,7 +456,7 @@
       const on = rfZoneIdx === zoneAt() && i === uhfIdx();
       const b = document.createElement('button');
       b.type = 'button'; b.className = 'chrow' + (on ? ' on' : '');
-      [['n', String(i + 1)], ['t', uhfName(c)], ['id', RF.show(c.rx)]].forEach((x) => {
+      [['n', String(i + 1)], ['t', uhfName(c)], ['id', RF.show(c.rx) + (c.dmr ? ' \u00b7 ' + RF.dmrLabel(c.dmr) : '')]].forEach((x) => {
         const sp = document.createElement('span'); sp.className = x[0]; sp.textContent = x[1]; b.appendChild(sp);
       });
       b._hold = () => openRfEdit(i);
@@ -481,8 +484,12 @@
     $('reName').value = c.name; $('reRx').value = RF.show(c.rx); $('reTx').value = c.tx === c.rx ? '' : RF.show(c.tx);
     $('reRxType').value = r.type; $('reRxTone').value = r.value; $('reTxType').value = t.type; $('reTxTone').value = t.value;
     $('reBw').value = c.wide ? '1' : '0'; $('rePwr').value = c.high ? '1' : '0'; $('reSq').value = String(c.sq);
+    const d = c.dmr || { cc: 1, slot: 1, call: 'group', to: '', groups: [] };
+    $('reKindRow').hidden = !hasDmr; $('reKind').value = c.dmr ? 'dmr' : 'fm';
+    options($('reCc'), Array.from({ length: 16 }, (x, k) => [k, String(k)]), d.cc);
+    $('reSlot').value = String(d.slot); $('reCall').value = d.call; $('reTo').value = d.to || ''; $('reGroups').value = d.groups.join(', ');
     $('reDelete').hidden = i < 0;
-    paintToneInputs();
+    paintToneInputs(); paintKind();
     $('rfModal').classList.remove('open'); $('rfEdModal').classList.add('open');
     kfReset();
   }
@@ -492,14 +499,28 @@
       $(p[1]).hidden = type === 'none'; $(p[1]).placeholder = type === 'ctcss' ? '141.3' : '132';
     });
   }
+  function paintKind() {
+    const dig = $('reKind').value === 'dmr', call = $('reCall').value;
+    $('reFm').hidden = dig; $('reDmr').hidden = !dig;
+    $('reToRow').hidden = call === 'all'; $('reToLabel').textContent = call === 'private' ? 'DMR ID to call' : 'Talkgroup';
+  }
   function closeRfEdit(focusIdx) { $('rfEdModal').classList.remove('open'); openRfChannels(rfFrom, focusIdx); }
   function saveRfEdit(e) {
     e.preventDefault();
     const rx = RF.freq($('reRx').value), tx = $('reTx').value.trim() ? RF.freq($('reTx').value) : rx;
     if (!rx || !tx) { toast((rx ? 'Transmit' : 'Receive') + ' MHz must be ' + RF.MIN + ' to ' + RF.MAX); return; }
+    if ($('reKind').value === 'dmr') {
+      const d = RF.dmr({ cc: $('reCc').value, slot: $('reSlot').value, call: $('reCall').value, to: $('reTo').value, groups: $('reGroups').value.split(/[\s,]+/).filter(Boolean) });
+      if (!d) { toast('Check the DMR talkgroup numbers'); return; }
+      storeRf(RF.channel({ name: $('reName').value, rx: rx, tx: tx, high: $('rePwr').value === '1', dmr: d }));
+      return;
+    }
     const rt = RF.tone($('reRxType').value, $('reRxTone').value), tt = RF.tone($('reTxType').value, $('reTxTone').value);
     if (rt == null || tt == null) { toast('The radio has no such ' + (rt == null ? 'receive' : 'transmit') + ' tone'); return; }
     const c = RF.channel({ name: $('reName').value, rx: rx, tx: tx, rxTone: rt, txTone: tt, wide: $('reBw').value === '1', high: $('rePwr').value === '1', sq: $('reSq').value });
+    storeRf(c);
+  }
+  function storeRf(c) {
     const list = zoneList[rfZoneIdx].channels;
     if (rfEdit >= 0) list[rfEdit] = c; else { list.push(c); rfEdit = list.length - 1; }
     saveZones(); toast('Saved ' + uhfName(c));
@@ -516,7 +537,13 @@
     closeRfEdit(Math.max(0, Math.min(rfEdit, list.length - 1)));
   }
 
+  function paintPeople() {
+    const box = $('dcList'); box.innerHTML = '';
+    people.forEach((p, i) => box.appendChild(row(p.name, String(p.id), [['\u2715', '', () => { people.splice(i, 1); savePeople(); paintPeople(); paint(); }]])));
+    if (!people.length) empty(box, 'No DMR contacts yet.');
+  }
   function paintRf() {
+    $('rfDmr').hidden = !hasDmr; $('rfDmrId').value = RF.dmrId(U.dmrId) || '';
     $('rfMode').textContent = U.mode ? 'Back to AllStar mode' : 'Switch to UHF mode';
     $('rfNote').textContent = repeating() ? 'Repeat mode is on.' : 'UHF and AllStar run one at a time. Only Repeat mode uses both.';
   }
@@ -641,10 +668,12 @@
 
   const pad2 = (n) => (n < 10 ? '0' : '') + n;
   // Blue strip, left side: what the radio is doing now.
+  // On DMR, the name of whoever is talking takes the place of RECEIVE and TRANSMIT.
+  const talker = (id) => { const c = uhfChan(); return c && c.dmr && id ? RF.contactName(people, id) || 'ID ' + id : ''; };
   function paintMode() {
     if (U.mode) {
       const u = uhfState, m = !u.ready ? ['STARTING', ''] : U.rep.on ? (u.tx ? ['POC > RF', 'tx'] : u.rx === 2 ? ['RF > POC', 'rx'] : S.radio.state === 'connected' ? ['REPEAT ON', ''] : ['POC OFFLINE', 'err'])
-        : onAir() ? ['TRANSMIT', 'tx'] : u.rx === 2 ? ['RECEIVE', 'rx'] : u.rx === 1 ? ['BUSY', ''] : [uhfChan() ? 'STANDBY' : 'NO CHANNEL', ''];
+        : onAir() ? [talker(RF.dmrId(U.dmrId)).toUpperCase() || 'TRANSMIT', 'tx'] : u.rx === 2 ? [talker(u.caller).toUpperCase() || 'RECEIVE', 'rx'] : u.rx === 1 ? ['BUSY', ''] : [uhfChan() ? 'STANDBY' : 'NO CHANNEL', ''];
       if ($('modeText').textContent !== m[0]) $('modeText').textContent = m[0];
       $('strip').className = 'strip lcd ' + m[1];
       return;
@@ -653,7 +682,7 @@
     const rx = !tx && (S.radio.remoteKeyed || Date.now() - S.lastRx < 400);
     const f = chans()[curChanIdx()], linked = !!(S.links[0] && (!f || S.links.indexOf(f.id) >= 0));
     const m = st === 'failed' ? ['FAILED', 'err'] : st === 'connecting' ? ['CONNECTING', '']
-      : st !== 'connected' ? ['OFFLINE', ''] : tx ? ['TRANSMIT', 'tx'] : Date.now() < S.switchUntil ? ['SWITCHING', ''] : rx ? ['RECEIVE', 'rx'] : [linked ? 'LINKED' : 'NOT LINKED', ''];
+      : st !== 'connected' ? ['OFFLINE', ''] : tx ? [String((account() || {}).callerId || '').toUpperCase() || 'TRANSMIT', 'tx'] : Date.now() < S.switchUntil ? ['SWITCHING', ''] : rx ? [(S.talker || 'RECEIVE').toUpperCase(), 'rx'] : [linked ? 'LINKED' : 'NOT LINKED', ''];
     if ($('modeText').textContent !== m[0]) $('modeText').textContent = m[0];
     $('strip').className = 'strip lcd ' + m[1];
   }
@@ -676,9 +705,10 @@
   // Same screen in UHF mode: zone where the account was, channel frequency on the right, ZONE key in the middle.
   function paintUhf() {
     const a = account(), c = uhfChan(), tx = onAir(), sel = ringItem(), lt = $('linkText');
-    $('call').textContent = a ? (a.callerId || a.name || 'OMNILINK') : 'OMNILINK';
+    // The operator's own call sign from the APRS page (without the SSID); the AllStar account only when that is empty.
+    $('call').textContent = String((trackConf() || {}).call || '').split('-')[0] || (a ? a.callerId || a.name : '') || 'OMNILINK';
     $('acctName').textContent = U.rep.on ? 'POC: ' + (U.rep.node ? nodeName(U.rep.node) : a ? acctLabel(a) : '') : 'UHF: ' + zoneList[zoneAt()].name;
-    $('statusText').textContent = uhfState.ready ? (U.rep.on ? 'Repeat' : 'Ready') : uhfState.detail || 'Starting';
+    $('statusText').textContent = uhfState.ready ? (U.rep.on ? 'Repeat' : c && c.dmr ? RF.dmrLabel(c.dmr) : 'Ready') : uhfState.detail || 'Starting';
     $('status').className = 'status lcd' + (uhfState.ready ? ' ok' : '');
     $('userCount').textContent = c ? RF.show(tx ? c.tx : c.rx) : '';
     const text = c ? uhfName(c) : 'NO CHANNELS';
@@ -728,6 +758,13 @@
   }, 150);
 
 
+  // A station starts talking: ask our node and the linked one whether it is them.
+  function rxStarted() {
+    S.talker = '';
+    const a = account(), ids = [a && a.node, S.links[0]].filter((x, i, l) => x && l.indexOf(x) === i);
+    if (N.askKeyed && connected() && a.callerId) ids.forEach((id) => N.askKeyed(id));
+  }
+
   // Called by the native app.
   window.HT = {
     // Errors from the native side; after one of them the talk key no longer counts as held.
@@ -747,7 +784,7 @@
     },
     onLevel(rx, tx) {
       if (U.mode) return;   // the meter shows UHF signal strength
-      if (rx > 0) S.lastRx = Date.now();
+      if (rx > 0) { if (Date.now() - S.lastRx > 700) rxStarted(); S.lastRx = Date.now(); }
       setLevel(pttHeld || S.radio.tx ? tx : rx);
     },
     onUhf(s) {
@@ -759,10 +796,13 @@
       const c = trackConf(); track = s || track;
       if (c && s && s.gps !== undefined && s.gps !== c.gps) { c.gps = s.gps; paintTrackConfig(); } else paintTrack();
     },
-    onTrackConfig() { paintTrackConfig(); },
+    onTrackConfig() { paintTrackConfig(); paint(); },
     onText(t) {
       // app_rpt sends its network as "L T27339,T1000,R2000"; show only the user count, not the raw list.
       t = String(t || '').replace(/\0/g, '').trim();
+      // Answer to askKeyed: "K <us> <node> <keyed 0/1> <seconds>". Only a node that says it is keyed gets its name shown.
+      const k = /^K \S+ (\S+) ([01]) \d+$/.exec(t);
+      if (k) { if (k[2] === '1') { S.talker = nodeName(k[1]); paint(); } return; }
       if (t.indexOf('L ') !== 0 && t !== 'L') return;
       const own = account() ? String(account().node) : '';
       const nodes = t.slice(1).split(',').map((s) => s.trim().replace(/^[A-Z]/, '')).filter((s) => s && s !== own);
@@ -795,6 +835,9 @@
     const name = (ACTIONS.find((x) => x[0] === action) || [0, action])[1];
     toast(binding ? name + ': ' + binding.label : name + ': cleared');
   }
+  // The AnySecu W6 PRO's channel knob, unless its codes are assigned to something else. Ignored in menus and on the air.
+  const KNOB = { HT_KEY_291: 1, HT_KEY_292: -1 };
+  function knob(dir) { if (!modalOpen() && !pttHeld && !onAir()) (U.mode ? stepUhf : stepChannel)(dir); }
   function press(action) {
     if (action === 'ptt') { pttDown(); return; }
     if (modalOpen() && MODAL_FN[action]) { MODAL_FN[action](); return; }
@@ -809,6 +852,7 @@
       return true;
     }
     const a = keyAction(code);
+    if (!a && KNOB[code]) { if (down) knob(KNOB[code]); return true; }
     if (!a) return false;
     if (down) press(a); else release(a);
     return true;
@@ -1059,7 +1103,7 @@
   }
 
   // ---------- settings ----------
-  const VIEWS = { menu: 'Settings', acct: 'Accounts', nodes: 'Nodes & DTMF', bt: 'Buttons & Bluetooth', fptt: 'Floating PTT', rf: 'RF Settings', rfpwr: 'Power settings', rfrep: 'Repeat mode', gps: 'GPS tracking', aprs: 'APRS', beacon: 'Beaconing', gpsrv: 'Private server' };
+  const VIEWS = { menu: 'Settings', acct: 'Accounts', nodes: 'Nodes & DTMF', bt: 'Buttons & Bluetooth', fptt: 'Floating PTT', rf: 'RF Settings', rfpwr: 'Power settings', rfrep: 'Repeat mode', rfdmr: 'DMR contacts', gps: 'GPS tracking', aprs: 'APRS', beacon: 'Beaconing', gpsrv: 'Private server' };
   let viewNow = 'menu';
   function showView(v) {
     viewNow = v;
@@ -1071,6 +1115,7 @@
     if (v === 'nodes') paintNodes();
     if (v === 'bt') { paintBt(); $('btAudio').checked = N.isBtAudio(); }
     if (v === 'rf') paintRf();
+    if (v === 'rfdmr') paintPeople();
     if (v === 'rfrep') paintRep();
     if (v === 'rfpwr') { $('rfPower').value = U.power; $('rfLimit').value = String(U.limit); $('rfSave').checked = U.save; }
     if (['gps', 'aprs', 'beacon', 'gpsrv'].indexOf(v) >= 0) { paintTrackConfig(); if (N.askTrack) N.askTrack(); }
@@ -1294,7 +1339,7 @@
     toast('Mic source: ' + $('micSrc').options[$('micSrc').selectedIndex].text);
   };
   $('btAdv').onclick = () => { closeSettings(); N.openAdvanced(); };
-  $('setBack').onclick = () => showView({ rfpwr: 'rf', rfrep: 'rf', aprs: 'gps', beacon: 'gps', gpsrv: 'gps' }[viewNow] || 'menu');
+  $('setBack').onclick = () => showView({ rfdmr: 'rf', rfpwr: 'rf', rfrep: 'rf', aprs: 'gps', beacon: 'gps', gpsrv: 'gps' }[viewNow] || 'menu');
   $('gpsMenu').hidden = !trackConf();
   const setTrack = (c) => { if (N.setTrack) N.setTrack(c); };
   $('gpMain').onchange = () => { if (N.setGps) N.setGps($('gpMain').checked); };
@@ -1342,6 +1387,18 @@
   $('rfModal').addEventListener('click', (e) => { if (e.target === $('rfModal')) closeRfChannels(); });
   $('rfEdForm').addEventListener('submit', saveRfEdit);
   $('rfEdModal').addEventListener('click', (e) => { if (e.target === $('rfEdModal')) closeRfEdit(rfEdit); });
+  $('reKind').onchange = paintKind; $('reCall').onchange = paintKind;
+  $('dcAdd').onclick = () => {
+    const id = RF.dmrId($('dcId').value), name = $('dcName').value.trim();
+    if (!name || !id) { toast('Enter a name and a DMR ID'); return; }
+    people = RF.contacts([{ id: id, name: name }].concat(people)).sort((a, b) => a.name.localeCompare(b.name));
+    savePeople(); $('dcName').value = ''; $('dcId').value = ''; paintPeople(); paint(); toast('Saved ' + name);
+  };
+  $('rfDmrId').onchange = () => {
+    const v = $('rfDmrId').value.trim(), id = RF.dmrId(v);
+    if (v && !id) { toast('That is not a DMR ID'); paintRf(); return; }
+    U.dmrId = id; saveU(); if (U.mode) sendUhf(); toast(id ? 'DMR ID ' + id : 'DMR ID cleared');
+  };
   $('reCancel').onclick = () => closeRfEdit(rfEdit);
   $('reDelete').onclick = deleteRf;
   $('reRxType').onchange = $('reTxType').onchange = paintToneInputs;
@@ -1454,7 +1511,8 @@
   // The name must be measured in the display font, which can finish loading after document.fonts.ready first resolves.
   const refit = () => { fitName(); sizeScope(); };
   if (document.fonts) { document.fonts.addEventListener('loadingdone', refit); document.fonts.load('italic 900 20px OmniLinkDisplay').then(refit, refit); }
-  if (hasUhf && N.uhfSeed && N.uhfSeed()) { if (load(K.zones, null) == null) saveZones(); N.uhfSeedDone(); }
+  if (hasUhf && N.uhfSeed && N.uhfSeed()) { if (load(K.zones, null) == null || RF.merge(zoneList, N.uhfSeed())) saveZones(); N.uhfSeedDone(); }
+  if (N.dmrSeed && N.dmrSeed()) { savePeople(); N.uhfSeedDone(); }
   if (U.mode) { enterUhf(); return; }
   if (!S.accounts.length) setTimeout(() => openSettings('acct'), 400);
   else if (load(K.auto, false) && !busy()) connect();

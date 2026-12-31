@@ -110,6 +110,11 @@ class IaxClient(private val listener: Listener) {
         if (state == State.CONNECTED) sendFull(FRAME_CONTROL, if (keyed) CONTROL_KEY else CONTROL_UNKEY, ByteArray(0))
     }
 
+    /** Asks one node of the network (app_rpt's "K?") whether it is keyed; it answers with a "K" text. [me]: our name on the node. */
+    fun askKeyed(node: String, me: String) = synchronized(lock) {
+        if (state == State.CONNECTED && NAME_RE.matches(node) && NAME_RE.matches(me)) sendFull(FRAME_TEXT, 0, "K? $node $me 0 0\u0000".toByteArray())
+    }
+
     fun sendDtmfDigit(digit: Char) = synchronized(lock) {
         if (state == State.CONNECTED) sendFull(FRAME_DTMF, digit.code, ByteArray(0))
     }
@@ -236,7 +241,7 @@ class IaxClient(private val listener: Listener) {
             }
         }
         voice?.let { listener.onVoice(it) }
-        text?.let { if (it.isNotBlank()) listener.onText(it) }
+        text?.let { if (it.isNotBlank()) { Log.d(TAG, "IAX text: ${it.take(400)}"); listener.onText(it) } }
         remoteKey?.let { listener.onRemoteKey(it) }
     }
 
@@ -422,6 +427,7 @@ class IaxClient(private val listener: Listener) {
         const val FRAME_CONTROL = 0x04
         const val FRAME_IAX = 0x06
         const val FRAME_TEXT = 0x07
+        private val NAME_RE = Regex("^[A-Za-z0-9-]{1,20}$")
         const val FORMAT_ULAW = 0x04
 
         const val CONTROL_HANGUP = 1

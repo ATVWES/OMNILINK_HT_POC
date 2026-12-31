@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "OmniLink HT UI",
-  "version": "1.7",
+  "version": "1.15",
   "browser_specific_settings": {
     "gecko": { "id": "olht@omnilink.ht" }
   },
