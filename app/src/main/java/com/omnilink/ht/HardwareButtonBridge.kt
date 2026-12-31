@@ -9,8 +9,6 @@ import android.os.Looper
 import android.util.Log
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
-import androidx.core.content.ContextCompat
-import androidx.core.content.IntentCompat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -51,7 +49,7 @@ class HardwareButtonBridge(
         val r = object : BroadcastReceiver() {
             override fun onReceive(c: Context, intent: Intent) = onBroadcast(intent)
         }
-        ContextCompat.registerReceiver(appContext, r, filter, ContextCompat.RECEIVER_EXPORTED)
+        appContext.registerReceiver(r, filter)
         receiver = r
     }
 
@@ -132,7 +130,8 @@ class HardwareButtonBridge(
     }
 
     private fun stateFromExtras(intent: Intent): Boolean? = runCatching {
-        IntentCompat.getParcelableExtra(intent, Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)?.let {
+        @Suppress("DEPRECATION")
+        intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)?.let {
             return@runCatching it.action == KeyEvent.ACTION_DOWN
         }
         val extras = intent.extras ?: return@runCatching null
@@ -181,6 +180,7 @@ class HardwareButtonBridge(
             "com.android.ptt.key.down", "com.android.ptt.key.up",
             "android.intent.action.PTT.down", "android.intent.action.PTT.up",
             "com.zed3.sipua.ui_call_call_ptt_down", "com.zed3.sipua.ui_call_call_ptt_up",
+            "com.zello.ptt.down", "com.zello.ptt.up", // KSUN ZL60
         )
 
         private val STATE_SUFFIX = Regex("(?i)(?:[._-]|(?<=ptt)|(?<=key))(down|up|pressed|released|press|release)$")

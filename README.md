@@ -1,63 +1,89 @@
-# OmniLink HT
+# OmniLink HT for the KSUN ZL60
 
-An experimental Android push-to-talk client for HamVoIP/AllStar IAX2 nodes, made for PoC handheld radios. It also drives the built-in UHF module of the KSUN ZL8668 and the UHF/DMR module of the AnySecu W6 PRO. The app brings its own browser engine (GeckoView) because these radios have no usable system WebView. **Small radios have little RAM and Android can stop the app under memory pressure.** Verify reliability on your radio before relying on it.
+A light version of OmniLink HT made only for the **KSUN ZL60** PoC radio, and a Windows app that installs it and edits its settings over USB. The versions for other radios are on the [main branch](https://github.com/ATVWES/OMNILINK_HT_POC).
 
-## Download and install
+The ZL60 has about 400 MB of memory, and the normal OmniLink was closed by Android for lack of it. This version uses plain Android screens and does three things: **AllStar over IAX2, PTT, and APRS/GPS**. It has no UHF or DMR, because the ZL60 has no two-way radio module.
 
-**One download for every radio:** [OmniLinkHT_gecko_v1.7.3_nonRF_UHF_DMR_GPS-debug.apk](https://github.com/ATVWES/OMNILINK_HT_POC/releases/download/v1.7.3/OmniLinkHT_gecko_v1.7.3_nonRF_UHF_DMR_GPS-debug.apk) (82 MB), or pick it from the [v1.7.3 release page](https://github.com/ATVWES/OMNILINK_HT_POC/releases/tag/v1.7.3). The app checks the radio's hardware when it starts and hides UHF and DMR where the radio doesn't have them.
+> **Early test version, 1.7.5-lite4. Read "What has been tested" before you use it.** No accounts, addresses, call signs or passwords are included. You enter your own.
 
-| Your radio | What you get |
+## Install with the Windows app
+
+1. Open **OmniLink ZL60 Setup.exe** on Windows 10 or 11. The app isn't signed, so Windows may warn about an unknown publisher.
+2. Turn the radio on and connect it with a USB **data** cable. USB debugging must be on. The bar at the top changes to **Radio connected**.
+3. Press **Install OmniLink**. The app turns off the maker's install lock, installs OmniLink and makes it the home screen. If you leave the box ticked, it also turns off Zello and the built-in apps OmniLink doesn't need.
+4. Fill in **AllStar accounts**, **Channels**, **WiFi** and **APRS and GPS**, then press **Send to radio**. WiFi has its own **Join network** button.
+
+Passwords go to the radio only. The PC app doesn't save them. OmniLink keeps them in its own storage on the radio, unencrypted, so treat the radio as you would the password. New accounts made on the PC start without channels.
+
+If the radio has an OmniLink signed with a different key, Android can't update it. The app warns you before it erases the old one, because its accounts are lost.
+
+## Buttons
+
+| Button | In OmniLink |
 | --- | --- |
-| nonRF_noGPS: no supported UHF module, no GPS | AllStar. Leave GPS tracking off. |
-| nonRF_GPS: no supported UHF module, with GPS | AllStar, GPS tracking and APRS |
-| UHFonly_GPS: KSUN ZL8668 / BQ889 | AllStar, GPS and APRS, analog UHF, Repeat Mode |
-| DMR_GPS: AnySecu W6 PRO | AllStar, GPS and APRS, analog UHF, DMR, channel knob |
+| Up / Down | Next / previous channel, or up / down a line in menus |
+| PTT | Talk |
+| Green | Connect, link or unlink the shown channel, or open the highlighted line |
+| Center menu | Open or close settings |
+| Red | Back. From the main screen it goes to the app menu |
+| Knob | Volume |
 
-Needs Android 5.1 or newer on a 32-bit ARM compatible radio.
+## Turn Zello and the other apps back on
 
-**Tested on:** 1.7.3 on an AnySecu W6 PRO (Android 10). On the ZL8668 the newest version tried is 1.4.0; its UHF driver has only been reorganised since, but 1.7.3 itself has not been run there. [1.2.15](https://github.com/ATVWES/OMNILINK_HT_POC/releases/tag/v1.2.15-zl8668) stays available for it. **KSUN ZL10:** use the older [v1.1.0 release](https://github.com/ATVWES/OMNILINK_HT_POC/releases/tag/v1.1.0), whose source is under the `v1.1.0` tag.
+Nothing is deleted. In the Windows app, open **Built-in apps**, tick what you want back and press **Send to radio**. Without the app, with [adb](https://developer.android.com/tools/releases/platform-tools):
 
-1. Enable USB debugging in Android developer options and connect the radio with a data cable. Authorize the computer on the radio.
-2. Install Android SDK Platform Tools and check that `adb devices` lists the radio.
-3. Run `adb install -r OmniLinkHT_gecko_v1.7.3_nonRF_UHF_DMR_GPS-debug.apk` from the directory containing the APK. In-place upgrades require an APK signed with the same key; do not uninstall an existing copy if you need to preserve its accounts and settings.
-4. Open OmniLink HT and grant microphone permission. Do not flash firmware or remove vendor radio/telephony components.
-5. For the GPS switch, once per radio: `adb shell pm grant com.omnilink.ht android.permission.WRITE_SECURE_SETTINGS`. Without it, the switch opens Android's location page.
+```
+adb shell pm enable com.loudtalks
+adb shell cmd package set-home-activity com.elink.simplelock/.MainActivity
+```
 
-This APK is debug-signed, not a production release. Builds made with a different signing key cannot update it in place. Test transmit, release and audio on your own radio before relying on it.
+The first line turns Zello on, the second brings back the maker's home screen. The other names are:
 
-## What's new in 1.7.3 (since 1.2.15)
+| App | Name for `pm enable` |
+| --- | --- |
+| Voice prompts, text-to-speech | `com.iflytek.speechcloud`, `com.svox.pico` |
+| Phone, contacts list, text messages | `com.android.dialer`, `com.android.contacts`, `com.android.mms` |
+| Cell carrier tools | `com.leadcore.carriers`, `com.leadcore.qmservice`, `com.qualcomm.qti.uceShimService`, `com.qualcomm.embms` |
+| Android's spare home screen | `com.android.launcher3` |
+| Fitness sensor radio (ANT) | `com.dsi.ant.server` |
+| Home screen tips, lunar calendar | `com.android.protips`, `com.qualcomm.qti.lunarinfo` |
 
-- **UHF mode:** the account button also steps to the radio's own UHF module: up to 6 zones of 32 channels. **Settings → RF Settings** has channels, power and Repeat Mode, which passes audio between a UHF channel and an AllStar channel. Repeat Mode has not been tested on the air and is not available on the AnySecu.
-- **DMR (AnySecu W6 PRO):** set a channel's Type to "DMR digital" and enter its color code, time slot and talkgroup. Enter your own DMR ID under RF Settings before transmitting. Encryption is not supported.
-- **DMR contacts:** save names by DMR ID, and the status line shows who is talking.
-- **Channel knob (AnySecu W6 PRO):** changes channels in AllStar and UHF mode.
-- **AllStar status line:** shows your own ID while you transmit, and a node's name when that node says it is keyed. People connected over IAX still show as RECEIVE.
-- **GPS tracking and APRS:** **Settings → GPS tracking** turns the radio's GPS on or off and sends its position to the APRS network (seen on aprs.fi), a private server, or both. SmartBeaconing, a fixed interval, and a position after every PTT release are supported. APRS needs an amateur call sign and your own passcode, and positions sent there are public.
-- **APRS icon** on the main screen: grey off, amber waiting for GPS, green sent, red a problem. UHF mode shows the call sign from the APRS page.
+With the phone and text apps off, the radio can't be used for calls, **including emergency calls**, or text messages.
 
-On the AnySecu, close the factory "Poc-DMR" app before using UHF mode; both use the same module. Transmit only on frequencies you are licensed for. No channels, contacts or DMR ID are included.
+## What has been tested
 
-## What's new in 1.2.15
+All of this comes from **one** ZL60 (Android 8.1, model `ym_258`).
 
-- Restyled main screen for the 128x160 display.
-- Choosing a channel disconnects from the current one and connects to the new one right away.
-- Channel names keep the same letter height; long names are narrowed to fit.
-- The PTT chirp starts sooner after a press.
-- Receive audio is restored when the vendor launcher mutes the speaker after a transmission.
+**On the real radio, with the first light build (lite1):**
+- It installs once the maker's install lock is off, opens after a restart and fits the screen.
+- It used about 16 to 21 MB of memory, against about 125 MB for the normal version.
+- It connected to an AllStar node, and the radio's PTT signal reached the app.
+- Every button's signal was recorded from the radio.
 
-## Edit accounts and channels
+**On a PC only, not yet confirmed on a radio:**
+- **lite4**, the version here, with the fixed button map and account editing from the PC. The recorded button presses were replayed through the map.
+- **The Windows app.** It passed its tests against a pretend radio. The install steps are the ones that worked by hand.
+- **Joining WiFi from the PC.** The app types into the radio's own WiFi screen, so it is the part most likely to need fixing.
 
-1. Open **Settings → Accounts**, choose **Edit** beside ALLSTAR, GMRSHUB or FREEDOM NATION.
-2. Enter your own external hostname/IP, IAX port, optional internal address and port, node number, callsign, IAX username and password. **Save & connect** uses your node's credentials. The example username `myphone-iax-rpt` and password `password` are placeholders, not secure defaults; replace them with the values configured on your node. No personal server address is included.
-3. Open **CH** to select a channel; use **+ Add channel** or long-press a channel to edit it. ALLSTAR and GMRSHUB start with the supplied channel lists; FREEDOM NATION starts empty until you add its channels. These are node links, not analog/UHF frequencies.
-4. In **Settings → Buttons & Bluetooth**, assign the PTT key if needed. Use **Audio & advanced**, mic source and mic gain settings to adjust the radio. Test PTT and receive audio with a suitable test node.
+**Not confirmed at all:** microphone and speaker quality, a GPS fix, a position arriving on APRS, and the Windows app on a PC that has never had a radio connected.
 
-Fresh installations receive the three starter accounts and do not auto-connect until configured. Existing accounts and channels are preserved on an in-place upgrade. Credentials are stored in the app's local storage; do not commit exports or screenshots containing them.
+## Install by hand
 
-## Build and edit
+```
+adb shell setprop ro.build.install 1
+adb install -r -g OmniLinkHT_1.7.5-lite4_KSUN_ZL60-debug.apk
+adb shell pm grant com.omnilink.ht android.permission.WRITE_SECURE_SETTINGS
+adb shell run-as com.omnilink.ht pm enable com.omnilink.ht/.HomeMenu
+adb shell cmd package set-home-activity com.omnilink.ht/.HomeMenu
+```
 
-1. Open the project in Android Studio or VS Code with JDK 17, Android SDK 34 and the Android build tools installed. Let Gradle download dependencies, including GeckoView from Mozilla's Maven repository.
-2. Build with `gradlew.bat assembleDebug` on Windows or `./gradlew assembleDebug` on macOS/Linux. The APK is produced in `app/build/outputs/apk/debug/`.
-3. The radio screen and starter channel lists are in `app/src/main/assets/olht/`; Kotlin device, PTT and audio integration are in `app/src/main/java/com/omnilink/ht/`. `UhfEngine.kt` picks the UHF driver: `Zl8668Uhf.kt` or `AnySecuUhf.kt`. Test changes on a backup device before deployment.
+The first line turns off the maker's install lock until the radio restarts, so it is needed before every install or update.
 
-**Device-specific caution:** Mic and speaker integration uses vendor-specific routes and broadcasts. Behavior may vary by firmware, Bluetooth hardware and radio. The splash is an app screen, not a replacement for the protected system boot animation. No system changes are required to install the app.
+## Build
+
+- **OmniLink:** JDK 17 and Android SDK 34, then `gradlew.bat assembleDebug`. The APK is in `app/build/outputs/apk/debug/`. A build signed with your own key can't update one signed with another key.
+- **Windows app:** in `pc_app`, with the .NET SDK, Python 3 and Android platform-tools: `bash build.sh <omnilink.apk> <out folder> <platform-tools folder>`. It also builds `tests.exe`; run `tests.exe <folder> install` and `tests.exe <folder> edit`. The tests use a pretend radio and never touch a real one.
+
+The app only accepts a radio that reports model `ym_258`. If your ZL60 reports something else, please open an issue with the output of `adb shell getprop ro.product.model`.
+
+Only transmit through nodes you are allowed to use. APRS needs an amateur call sign and your own passcode, and positions sent there are public.

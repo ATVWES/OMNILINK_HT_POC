@@ -1,564 +1,606 @@
 package com.omnilink.ht
 
 import android.Manifest
-import android.content.Context
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
-import android.media.AudioDeviceInfo
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.media.AudioManager
-import android.os.Build
 import android.os.Bundle
-import android.os.PowerManager
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.InputFilter
 import android.text.InputType
-import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
-import android.view.ViewTreeObserver
-import android.view.WindowManager
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.ArrayAdapter
 import android.widget.EditText
-import android.widget.ImageView
-import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
-import org.json.JSONArray
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
 import org.json.JSONObject
-import org.mozilla.geckoview.GeckoResult
-import org.mozilla.geckoview.GeckoRuntime
-import org.mozilla.geckoview.GeckoRuntimeSettings
-import org.mozilla.geckoview.GeckoSession
-import org.mozilla.geckoview.GeckoSession.PromptDelegate
-import org.mozilla.geckoview.GeckoSession.PromptDelegate.PromptResponse
-import org.mozilla.geckoview.GeckoView
-import org.mozilla.geckoview.WebExtension
 
-class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listener, Tracker.Listener {
+/** The light version for the KSUN ZL60 (160x128, keypad, 400 MB): AllStar, PTT and APRS with plain Android screens. */
+class MainActivity : Activity(), RadioEngine.Listener, Tracker.Listener {
+    private class Item(val label: String, val hold: (() -> Unit)? = null, val go: () -> Unit)
+    private class Page(val title: String, val items: () -> List<Item>)
+
     private lateinit var config: AppConfig
+    private lateinit var accounts: Accounts
     private lateinit var bridge: HardwareButtonBridge
     private lateinit var audio: AudioManager
-    private lateinit var configDialog: ConfigDialog
-    private lateinit var geckoView: GeckoView
-    private var session: GeckoSession? = null
-    private var extension: WebExtension? = null
-    private var port: WebExtension.Port? = null
-    private var pttCodes: Set<String> = emptySet()
-    private var pttLearning = false
-    private var uhfWanted = false
+    private lateinit var face: FaceView
+    private val main = Handler(Looper.getMainLooper())
+    private val pages = ArrayList<Page>()
+    private var list: ListView? = null
+    private var editing = false
 
-    private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
-        if (result[Manifest.permission.RECORD_AUDIO] == false) toast("Microphone permission denied - PTT transmit will not work")
-        if (result.containsKey(Manifest.permission.ACCESS_FINE_LOCATION)) Tracker.start()
-    }
+    private var state = JSONObject()
+    private var chan = 0
+    private var links: List<String> = emptyList()
+    private var pendingLink = ""
+    private var digits = ""
+    private var note = ""
+    private var noteUntil = 0L
+    private var track = JSONObject()
+    private var talking = false
+    private var lastTap = 0L
+    private var testing = false
+
+    private val connected get() = state.optString("state") == "connected"
+    private val busy get() = state.optString("state") in setOf("connecting", "connected") || accounts.auto
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         config = AppConfig(this)
+        accounts = Accounts(this)
         audio = getSystemService(AUDIO_SERVICE) as AudioManager
         RadioEngine.init(this)
-        UhfEngine.init(this)
         Tracker.init(this)
         RadioEngine.setMicGainDb(config.micGainDb)
         RadioEngine.micSource = config.micSource
-        pttCodes = config.pttCodes
-        setContentView(R.layout.activity_main)
-        geckoView = findViewById(R.id.geckoView)
-
-        bridge = HardwareButtonBridge(this, config) { state, code, key ->
-            // PTT is handled natively: a round trip through the page adds ~1 s on this CPU.
-            if (!pttLearning && code in pttCodes) hardwarePtt(state == "down")
-            else post(msg("button").put("state", state).put("code", code).put("key", key))
-        }
+        face = FaceView(this).apply { defaultFocusHighlightEnabled = false; setOnClickListener { select() }; setOnLongClickListener { menu(); true } }
+        bridge = HardwareButtonBridge(this, config) { s, code, _ -> button(s == "down", code) }
         bridge.start()
-        configDialog = ConfigDialog(this, config, bridge, onApply = ::applyConfig, onExit = ::exitApp)
-
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                // The page closes an open dialog first; otherwise it answers backResult=false and we go to background.
-                if (port == null) moveTaskToBack(true) else post(msg("back"))
-            }
-        })
-
-        applyAudioRouting()
-        requestStartupPermissions()
-        updateKeepAlive()
+        audio.mode = if (config.communicationMode) AudioManager.MODE_IN_COMMUNICATION else AudioManager.MODE_NORMAL
+        volumeControlStream = if (config.communicationMode) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
+        @Suppress("DEPRECATION")
+        audio.isSpeakerphoneOn = config.loudspeaker
+        RadioEngine.communicationAudio = config.communicationMode
         RadioEngine.listener = this
-        UhfEngine.listener = this
         Tracker.listener = this
-        seedTracker()
-        Tracker.start()
-        showSplash()
+        if (config.keepAlive) startForegroundService(Intent(this, RadioKeepAliveService::class.java))
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+        state = JSONObject(RadioEngine.stateJson())
+        pointAtLinked()
+        setContentView(face)
+        if (aprsOn()) Tracker.start()
+        if (accounts.auto && Rules.missing(accounts.current) == null) connect() else accounts.auto = false
+        paint()
     }
 
-    private fun showSplash() {
-        val image = findViewById<ImageView>(R.id.splashImage)
-        val bitmap = runCatching {
-            assets.open("splash.jpg").use {
-                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = 4 })
-            }
-        }.getOrNull()
-        if (bitmap == null) {
-            image.visibility = View.GONE
-            startUi()
-            return
-        }
-        image.setImageBitmap(bitmap)
-        image.viewTreeObserver.addOnDrawListener(object : ViewTreeObserver.OnDrawListener {
-            private var scheduled = false
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent) }
 
-            override fun onDraw() {
-                if (scheduled) return
-                scheduled = true
-                image.post {
-                    if (image.viewTreeObserver.isAlive) image.viewTreeObserver.removeOnDrawListener(this)
-                    image.postDelayed({
-                        if (!isFinishing && !isDestroyed) {
-                            image.visibility = View.GONE
-                            image.setImageDrawable(null)
-                            startUi()
-                        }
-                    }, 3500L)
-                }
-            }
-        })
+    override fun onResume() {
+        super.onResume()
+        accounts.takeInbox()?.let { say(it); if (busy) { hangUp() }; pointAtLinked(); home() }
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.keyCode == KeyEvent.KEYCODE_MENU) {
-            if (event.action == KeyEvent.ACTION_UP) post(msg("openSettings"))
-            return true
-        }
-        if (bridge.onKeyEvent(event)) return true
-        return super.dispatchKeyEvent(event)
-    }
-
-    override fun onPause() {
-        bridge.releaseAll("pause")
-        ptt(false)
-        super.onPause()
-    }
-
-    override fun onStart() {
-        super.onStart()
-        if (uhfWanted) UhfEngine.start()
-    }
-
-    override fun onStop() {
-        bridge.releaseAll("stop")
-        ptt(false)
-        // Another app or the home screen is in front: give the UHF module back. With only the screen off, keep listening.
-        if ((getSystemService(POWER_SERVICE) as PowerManager).isInteractive) UhfEngine.stop()
-        super.onStop()
-    }
+    override fun onPause() { bridge.releaseAll("pause"); ptt(false); super.onPause() }
 
     override fun onDestroy() {
-        bridge.releaseAll("destroy")
-        bridge.stop()
-        configDialog.dismiss()
+        bridge.releaseAll("destroy"); bridge.stop()
+        main.removeCallbacksAndMessages(null)
         if (RadioEngine.listener === this) RadioEngine.listener = null
-        if (UhfEngine.listener === this) UhfEngine.listener = null
         if (Tracker.listener === this) Tracker.listener = null
-        Tracker.stop()
-        UhfEngine.stop()
+        if (aprsOn()) Tracker.stop()
         RadioEngine.disconnect()
         stopService(Intent(this, RadioKeepAliveService::class.java))
-        restoreAudio()
-        port = null
-        geckoView.releaseSession()
-        session?.close()
-        session = null
+        @Suppress("DEPRECATION")
+        audio.isSpeakerphoneOn = false
+        audio.mode = AudioManager.MODE_NORMAL
         super.onDestroy()
     }
 
-    private fun exitApp() {
-        uhfWanted = false
-        UhfEngine.stop()
-        RadioEngine.disconnect()
-        finish()
+    override fun onRequestPermissionsResult(code: Int, names: Array<out String>, results: IntArray) {
+        if (Manifest.permission.ACCESS_FINE_LOCATION in names) Tracker.start()
     }
 
-    // ---------- GeckoView (bundled UI as a built-in extension page) ----------
+    // ---------- buttons ----------
 
-    private fun startUi() {
-        runtime(this).webExtensionController.ensureBuiltIn(EXT_URI, EXT_ID).accept({ ext ->
-            if (ext == null) return@accept
-            extension = ext
-            ext.setMessageDelegate(messageDelegate, NATIVE_APP)
-            openSession(ext)
-        }, { e ->
-            Log.e(TAG, "UI extension install failed", e)
-            toast("UI engine failed: ${e?.message}")
-        })
-    }
-
-    private fun openSession(ext: WebExtension) {
-        port = null
-        geckoView.releaseSession()
-        session?.let { runCatching { it.close() } }
-        val s = GeckoSession()
-        s.webExtensionController.setMessageDelegate(ext, messageDelegate, NATIVE_APP)
-        s.promptDelegate = Prompts()
-        s.contentDelegate = object : GeckoSession.ContentDelegate {
-            override fun onCrash(session: GeckoSession) = recover("crash")
-            override fun onKill(session: GeckoSession) = recover("killed")
-        }
-        s.open(runtime(this))
-        geckoView.setSession(s)
-        session = s
-        s.loadUri(ext.metaData.baseUrl + "index.html")
-        geckoView.requestFocus()
-    }
-
-    private fun recover(why: String) {
-        Log.w(TAG, "Gecko content process $why - reloading UI")
-        val ext = extension ?: return
-        geckoView.post { if (!isFinishing) openSession(ext) }
-    }
-
-    private val portDelegate = object : WebExtension.PortDelegate {
-        override fun onPortMessage(message: Any, p: WebExtension.Port) {
-            (message as? JSONObject)?.let(::onPageMessage)
-        }
-
-        override fun onDisconnect(p: WebExtension.Port) {
-            if (port === p) port = null
+    private fun button(down: Boolean, code: String) {
+        if (testing) { if (down) say("Button: $code"); return }
+        if (code in config.pttCodes) { hardwarePtt(down); return }
+        if (!down) return
+        when (code) {
+            "HT_CALL" -> if (pages.isEmpty()) toggleConnect()
         }
     }
 
-    private val messageDelegate = object : WebExtension.MessageDelegate {
-        override fun onConnect(p: WebExtension.Port) {
-            port = p
-            p.setDelegate(portDelegate)
-            p.postMessage(initMessage())
-        }
+    /** Moves the highlighted line in a list, around the ends too. */
+    private fun move(dir: Int) {
+        val l = list
+        if (l != null && l.count > 0) l.setSelection((l.selectedItemPosition.coerceAtLeast(0) + dir + l.count) % l.count)
     }
 
-    private fun onPageMessage(m: JSONObject) {
-        when (m.optString("t")) {
-            "connect" -> RadioEngine.connect(m.optString("json"))?.let(::pageError)
-            "disconnect" -> RadioEngine.disconnect()
-            "ptt" -> ptt(m.optBoolean("on"))?.let(::pageError)
-            "uhfOn" -> { uhfWanted = m.optBoolean("on"); if (uhfWanted) UhfEngine.start() else UhfEngine.stop() }
-            "uhfChannel" -> m.optJSONObject("ch").let { if (it == null) UhfEngine.clearChannel() else UhfEngine.channel(it)?.let(::pageError) }
-            "uhfConfig" -> UhfEngine.config(m)
-            "uhfRelay" -> UhfEngine.relay(m.optBoolean("on"))
-            "uhfSeedDone" -> getSharedPreferences(SEED_PREFS, MODE_PRIVATE).edit().remove("uhfZones").remove("dmrContacts").apply()
-            "gpsPower" -> {
-                // Without the one-time permission, open Android's own location page instead.
-                if (!Tracker.setGps(m.optBoolean("on"))) runCatching { startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
-                geckoView.postDelayed({ post(msg("trackConfig").put("c", Tracker.configJson())) }, 600)
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        val code = e.keyCode
+        val does = if (testing) null else Zl60Keys.does(code, pages.isEmpty())
+        if (does == Zl60Keys.Does.MENU) {
+            if (e.action == KeyEvent.ACTION_UP) { if (pages.isEmpty()) menu() else home() }
+            return true
+        }
+        if (does != null && !editing) {
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) when (does) {
+                Zl60Keys.Does.NEXT_CHANNEL -> step(1)
+                Zl60Keys.Does.PREVIOUS_CHANNEL -> step(-1)
+                Zl60Keys.Does.LINE_UP -> move(-1)
+                Zl60Keys.Does.LINE_DOWN -> move(1)
+                else -> Unit
             }
-            "trackConfig" -> {
-                if (m.optBoolean("on")) Tracker.setGps(true)
-                Tracker.configure(m)?.let(::pageError)
-                post(msg("trackConfig").put("c", Tracker.configJson()))
-                if (m.optBoolean("on") && !Tracker.allowed()) permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+            return true
+        }
+        if (bridge.onKeyEvent(e)) return true
+        if (testing && code != KeyEvent.KEYCODE_BACK) {
+            if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0) say("Button: " + KeyEvent.keyCodeToString(code).removePrefix("KEYCODE_"))
+            return true
+        }
+        if (editing) return super.dispatchKeyEvent(e)
+        if (pages.isEmpty() && mainKey(e)) return true
+        val l = list
+        if (l != null && pages.isNotEmpty() && e.action == KeyEvent.ACTION_DOWN && l.count > 0) {
+            val i = code - KeyEvent.KEYCODE_1   // number keys open that line, as in the app menu
+            if (i in 0..8 && i < l.count && e.repeatCount == 0) { openLine(i); return true }
+        }
+        return super.dispatchKeyEvent(e)
+    }
+
+    private fun mainKey(e: KeyEvent): Boolean {
+        val code = e.keyCode
+        val first = e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0
+        when (code) {
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                if (e.isLongPress) { held = true; menu() }
+                else if (first) held = false
+                else if (e.action == KeyEvent.ACTION_UP && !held) select()
             }
-            "beacon" -> (Tracker.beacon(false) ?: "Sending your position").let(::pageError)
-            "trackState" -> Tracker.publishNow()
-            "dtmf" -> RadioEngine.dtmf(m.optString("digits"))?.let(::pageError)
-            "askKeyed" -> RadioEngine.askKeyed(m.optString("node"))
-            "btAudio" -> {
-                config.bluetoothAudio = m.optBoolean("on")
-                applyAudioRouting()
-            }
-            "advanced" -> configDialog.show()
-            "releaseAll" -> bridge.releaseAll("js")
-            "backResult" -> if (!m.optBoolean("handled")) moveTaskToBack(true)
-            "micGain" -> {
-                config.micGainDb = m.optInt("db")
-                RadioEngine.setMicGainDb(config.micGainDb)
-            }
-            "micSource" -> {
-                config.micSource = m.optString("src", "auto")
-                RadioEngine.micSource = config.micSource
-            }
-            "edit" -> m.optJSONObject("field")?.let(::editField)
-            "channelImportStatus" -> Log.i(TAG, "GMRSHUB channel import: ${m.optString("status")} count=${m.optInt("count")}")
-            "allstarImportStatus" -> Log.i(TAG, "ALLSTAR channel import: ${m.optString("status")} count=${m.optInt("count")}")
-            "pttCodes" -> {
-                pttLearning = m.optBoolean("learning")
-                // No PTT assignment in the page: keep the saved default (F1).
-                val arr = m.optJSONArray("codes") ?: return
-                val codes = (0 until arr.length()).map { arr.optString(it) }.filter { it.isNotBlank() }.toSet()
-                if (codes != pttCodes) {
-                    pttCodes = codes
-                    config.pttCodes = codes
-                }
-            }
-            "mergeDone" -> getSharedPreferences(SEED_PREFS, MODE_PRIVATE).edit().remove("accounts").apply()
-        }
-    }
-
-    private fun editField(f: JSONObject) {
-        val id = f.optString("id")
-        val input = EditText(this).apply {
-            setText(f.optString("value"))
-            hint = f.optString("hint")
-            setSingleLine()
-            inputType = when {
-                f.optBoolean("password") -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                f.optBoolean("decimal") -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-                f.optBoolean("numeric") -> InputType.TYPE_CLASS_NUMBER
-                else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            }
-            f.optInt("max").takeIf { it > 0 }?.let { filters = arrayOf(InputFilter.LengthFilter(it)) }
-            imeOptions = EditorInfo.IME_ACTION_DONE
-            setSelection(text.length)
-        }
-        val dlg = AlertDialog.Builder(this)
-            .setTitle(f.optString("label").ifBlank { "Enter text" })
-            .setView(input)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                post(msg("editResult").put("id", id).put("value", input.text.toString()))
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .create()
-        input.setOnEditorActionListener { _, action, _ ->
-            if (action != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
-            post(msg("editResult").put("id", id).put("value", input.text.toString()))
-            dlg.dismiss()
-            true
-        }
-        dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-        dlg.show()
-        input.requestFocus()
-    }
-
-    private fun pageError(text: String) = post(msg("error").put("msg", text))
-
-    private fun hardwarePtt(down: Boolean) {
-        if (down) ptt(true)?.let(::pageError) else ptt(false)
-    }
-
-    /** One PTT for the mode on screen. A release always reaches both sides. */
-    private var talking = false
-    private fun ptt(on: Boolean): String? {
-        if (on) return (if (uhfWanted) UhfEngine.ptt(true) else RadioEngine.ptt(true)).also { talking = it == null }
-        UhfEngine.ptt(false)
-        if (talking) Tracker.beacon(true)
-        talking = false
-        return if (uhfWanted) null else RadioEngine.ptt(false)
-    }
-
-    private fun msg(type: String) = JSONObject().put("t", type)
-
-    private fun post(m: JSONObject) = runOnUiThread { port?.postMessage(m) }
-
-    private fun initMessage(): JSONObject = msg("init")
-        .put("state", RadioEngine.stateJson())
-        .put("bt", config.bluetoothAudio)
-        .put("version", BuildConfig.VERSION_NAME)
-        .put("micGain", config.micGainDb)
-        .put("micSource", config.micSource)
-        .put("uhf", UhfEngine.available()).put("dmr", UhfEngine.dmr)
-        .put("track", Tracker.configJson())
-        .also { m -> seedList("uhfZones")?.let { m.put("uhfZones", it) }; seedList("dmrContacts")?.let { m.put("dmrContacts", it) } }
-        .also { m -> seedAccount()?.let { m.put("seed", it) } }
-        .also { m -> mergeAccounts()?.let { m.put("merge", it) } }
-
-    /** Accounts pushed once via the omnilink_seed prefs file; cleared after the page merges them. */
-    private fun mergeAccounts(): JSONArray? {
-        val raw = getSharedPreferences(SEED_PREFS, MODE_PRIVATE).getString("accounts", null) ?: return null
-        return runCatching { JSONArray(raw) }.onFailure { Log.w(TAG, "Bad seed accounts", it) }.getOrNull()
-    }
-
-    /** Tracking server address and key pushed once via the omnilink_seed prefs file, so nobody types a long key on the radio. */
-    private fun seedTracker() {
-        val seed = getSharedPreferences(SEED_PREFS, MODE_PRIVATE)
-        val raw = seed.getString("tracker", null) ?: return
-        runCatching { Tracker.configure(JSONObject(raw)) }.onFailure { Log.w(TAG, "Bad tracker seed") }
-        seed.edit().remove("tracker").apply()
-    }
-
-    /** UHF zones or DMR contacts pushed once via the omnilink_seed prefs file; the page adds the ones it does not have yet. */
-    private fun seedList(key: String): JSONArray? {
-        val raw = getSharedPreferences(SEED_PREFS, MODE_PRIVATE).getString(key, null) ?: return null
-        return runCatching { JSONArray(raw) }.onFailure { Log.w(TAG, "Bad UHF seed", it) }.getOrNull()
-    }
-
-    /** Account entered in the earlier native build, handed to the page on first run only. */
-    private fun seedAccount(): JSONObject? {
-        val p = getSharedPreferences(NATIVE_PREFS, MODE_PRIVATE)
-        val host = p.getString("host", "") ?: ""
-        val intHost = p.getString("intHost", "") ?: ""
-        if (host.isBlank() && intHost.isBlank()) return null
-        val port = p.getInt("port", 4569)
-        return JSONObject()
-            .put("name", p.getString("accountName", "") ?: "")
-            .put("host", host)
-            .put("port", port)
-            .put("intHost", intHost)
-            .put("intPort", if (intHost.isBlank()) "" else p.getInt("intPort", port))
-            .put("node", p.getString("node", "") ?: "")
-            .put("username", p.getString("user", "") ?: "")
-            .put("password", p.getString("pass", "") ?: "")
-            .put("callerId", (p.getString("caller", "") ?: "").uppercase())
-            .put("pttMode", if (p.getBoolean("dtmfPtt", false)) "dtmf" else "key")
-            .put("rxGain", 0)
-            .put("channels", JSONArray()
-                .put(JSONObject().put("id", "27339").put("name", "East Coast Ref"))
-                .put(JSONObject().put("id", "2439").put("name", "")))
-    }
-
-    // ---------- RadioEngine.Listener ----------
-
-    override fun onRadioState(json: String) = post(msg("state").put("s", JSONObject(json)))
-
-    override fun onRadioLevels(rx: Int, tx: Int) = post(msg("level").put("rx", rx).put("tx", tx))
-
-    override fun onRadioError(text: String) = pageError(text)
-
-    override fun onTracker(state: JSONObject) = post(msg("track").put("s", state))
-
-    override fun onUhfState(json: String) = post(msg("uhf").put("s", JSONObject(json)))
-
-    override fun onRadioText(text: String) = post(msg("text").put("text", text))
-
-    // ---------- page dialogs (alert / confirm / <select>) ----------
-
-    private inner class Prompts : PromptDelegate {
-        override fun onAlertPrompt(session: GeckoSession, prompt: PromptDelegate.AlertPrompt): GeckoResult<PromptResponse> {
-            val r = GeckoResult<PromptResponse>()
-            AlertDialog.Builder(this@MainActivity)
-                .setMessage(prompt.message)
-                .setPositiveButton(android.R.string.ok, null)
-                .setOnDismissListener { r.complete(prompt.dismiss()) }
-                .show()
-            return r
-        }
-
-        override fun onButtonPrompt(session: GeckoSession, prompt: PromptDelegate.ButtonPrompt): GeckoResult<PromptResponse> {
-            val r = GeckoResult<PromptResponse>()
-            var yes = false
-            AlertDialog.Builder(this@MainActivity)
-                .setMessage(prompt.message)
-                .setPositiveButton(android.R.string.ok) { _, _ -> yes = true }
-                .setNegativeButton(android.R.string.cancel, null)
-                .setOnDismissListener {
-                    r.complete(prompt.confirm(if (yes) PromptDelegate.ButtonPrompt.Type.POSITIVE else PromptDelegate.ButtonPrompt.Type.NEGATIVE))
-                }
-                .show()
-            return r
-        }
-
-        override fun onChoicePrompt(session: GeckoSession, prompt: PromptDelegate.ChoicePrompt): GeckoResult<PromptResponse> {
-            val r = GeckoResult<PromptResponse>()
-            val choices = prompt.choices.filter { !it.separator && !it.disabled && it.items == null }
-            var picked: PromptDelegate.ChoicePrompt.Choice? = null
-            AlertDialog.Builder(this@MainActivity)
-                .setTitle(prompt.title)
-                .setSingleChoiceItems(choices.map { it.label }.toTypedArray(), choices.indexOfFirst { it.selected }) { d, which ->
-                    picked = choices[which]
-                    d.dismiss()
-                }
-                .setOnDismissListener { r.complete(picked?.let { prompt.confirm(it) } ?: prompt.dismiss()) }
-                .show()
-            return r
-        }
-    }
-
-    // ---------- config / audio ----------
-
-    private fun applyConfig() {
-        bridge.restart()
-        applyAudioRouting()
-        updateKeepAlive()
-    }
-
-    private fun applyAudioRouting() {
-        val comm = config.communicationMode || config.bluetoothAudio
-        audio.mode = if (comm) AudioManager.MODE_IN_COMMUNICATION else AudioManager.MODE_NORMAL
-        volumeControlStream = if (comm) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
-        if (!(config.bluetoothAudio && routeBluetooth(true))) {
-            if (config.bluetoothAudio) toast("No Bluetooth headset audio found - pair it in Android Bluetooth settings")
-            routeBluetooth(false)
-            setLoudspeaker(config.loudspeaker)
-        }
-        if (RadioEngine.communicationAudio != comm) {
-            RadioEngine.communicationAudio = comm
-            RadioEngine.restartPlayback()
-        }
-    }
-
-    private fun routeBluetooth(on: Boolean): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val btTypes = setOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO, AudioDeviceInfo.TYPE_BLE_HEADSET)
-            if (!on) {
-                if (audio.communicationDevice?.type in btTypes) audio.clearCommunicationDevice()
-                return true
-            }
-            val device = audio.availableCommunicationDevices.firstOrNull { it.type in btTypes } ?: return false
-            return audio.setCommunicationDevice(device)
-        }
-        @Suppress("DEPRECATION")
-        if (on) {
-            if (!audio.isBluetoothScoAvailableOffCall) return false
-            audio.startBluetoothSco()
-            audio.isBluetoothScoOn = true
-        } else if (audio.isBluetoothScoOn) {
-            audio.stopBluetoothSco()
-            audio.isBluetoothScoOn = false
+            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> if (first) digit(code - KeyEvent.KEYCODE_0)
+            else -> return false
         }
         return true
     }
+    private var held = false
 
-    private fun setLoudspeaker(on: Boolean) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (on) {
-                audio.availableCommunicationDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-                    ?.let { audio.setCommunicationDevice(it) }
-            } else {
-                audio.clearCommunicationDevice()
-            }
-        } else {
-            @Suppress("DEPRECATION")
-            audio.isSpeakerphoneOn = on
+    @Deprecated("Needed by Android versions before 13")
+    override fun onBackPressed() {
+        when {
+            testing -> { testing = false; back() }
+            pages.isNotEmpty() -> back()
+            else -> moveTaskToBack(true)
         }
     }
 
-    private fun restoreAudio() {
-        routeBluetooth(false)
-        setLoudspeaker(false)
-        audio.mode = AudioManager.MODE_NORMAL
+    private fun hardwarePtt(down: Boolean) {
+        if (!config.pttTap) { ptt(down); return }
+        if (!down) return
+        val now = SystemClock.elapsedRealtime()
+        val repeat = now - lastTap < 400L
+        lastTap = now
+        if (!repeat) ptt(!talking)
     }
 
-    private fun requestStartupPermissions() {
-        val wanted = mutableListOf(Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) wanted += Manifest.permission.POST_NOTIFICATIONS
-        val missing = wanted.filter { ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED }
-        if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
+    private val talkLimit = Runnable { if (talking) { ptt(false); say("PTT stopped after 2 minutes") } }
+
+    private fun ptt(on: Boolean) {
+        if (on == talking) return
+        main.removeCallbacks(talkLimit)
+        if (on) {
+            val error = RadioEngine.ptt(true)
+            if (error != null) { say(error); return }
+            talking = true
+            if (config.pttTap) main.postDelayed(talkLimit, 120_000L)
+        } else {
+            talking = false
+            RadioEngine.ptt(false)
+            if (aprsOn()) Tracker.beacon(true)
+        }
+        paint()
     }
 
-    private fun updateKeepAlive() {
-        val intent = Intent(this, RadioKeepAliveService::class.java)
-        if (config.keepAlive) ContextCompat.startForegroundService(this, intent) else stopService(intent)
+    // ---------- connection and channels ----------
+
+    private fun connect() {
+        Rules.missing(accounts.current)?.let { say(it); return }
+        val error = RadioEngine.connect(accounts.current.toString())
+        if (error != null) { say(error); return }
+        accounts.auto = true
+        paint()
     }
 
-    private fun toast(msg: String) = runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+    private fun hangUp() { pendingLink = ""; accounts.auto = false; RadioEngine.disconnect(); paint() }
 
-    companion object {
-        private const val TAG = "OmniLinkHT"
-        private const val EXT_URI = "resource://android/assets/olht/"
-        private const val EXT_ID = "olht@omnilink.ht"
-        private const val NATIVE_APP = "olht"
-        private const val NATIVE_PREFS = "omnilink_native"
-        private const val SEED_PREFS = "omnilink_seed"
+    private fun toggleConnect() { if (busy) hangUp() else connect() }
 
-        // Gecko allows exactly one runtime per process.
-        private var geckoRuntime: GeckoRuntime? = null
-
-        fun runtime(context: Context): GeckoRuntime = geckoRuntime ?: GeckoRuntime.create(
-            context.applicationContext,
-            GeckoRuntimeSettings.Builder()
-                .consoleOutput(BuildConfig.DEBUG)
-                .remoteDebuggingEnabled(BuildConfig.DEBUG)
-                .build(),
-        ).also { geckoRuntime = it }
+    private fun pointAtLinked() {
+        links = listOf(accounts.linked).filter(Rules::isNode)
+        val c = accounts.channels()
+        chan = (0 until c.length()).firstOrNull { c.getJSONObject(it).optString("id") in links } ?: 0
+        links = emptyList()
     }
+
+    /** The shown channel links once the buttons rest, like a radio's channel knob. */
+    private val tune = Runnable { if (connected) currentChannel()?.let { if (it.optString("id") !in links) link(it.optString("id")) } }
+
+    private fun currentChannel(): JSONObject? = accounts.channels().optJSONObject(chan)
+
+    private fun step(dir: Int) {
+        val n = accounts.channels().length()
+        if (n == 0 || talking) return
+        chan = (chan + dir + n) % n
+        main.removeCallbacks(tune)
+        main.postDelayed(tune, 800L)
+        paint()
+    }
+
+    private val dial = Runnable {
+        val i = (digits.toIntOrNull() ?: 0) - 1
+        digits = ""
+        if (i in 0 until accounts.channels().length()) { chan = i; link(currentChannel()!!.optString("id")) } else say("No such channel")
+        paint()
+    }
+
+    private fun digit(d: Int) {
+        digits = (digits + d).takeLast(3)
+        main.removeCallbacks(dial)
+        main.postDelayed(dial, 1200L)
+        paint()
+    }
+
+    /** The green button: connect first, then link the shown channel, or unlink it when it is already linked. */
+    private fun select() {
+        main.removeCallbacks(tune)
+        val id = currentChannel()?.optString("id")
+        when {
+            !busy -> connect()
+            id == null -> say("Add a channel first")
+            connected && id in links -> { RadioEngine.dtmf(Rules.unlink(id))?.let(::say) ?: run { links = emptyList(); accounts.linked = "" }; paint() }
+            else -> link(id)
+        }
+    }
+
+    private fun link(id: String) {
+        if (!Rules.isNode(id)) { say("Node numbers are 3 to 7 digits"); return }
+        if (!connected) { pendingLink = id; if (!busy) connect(); paint(); return }
+        for (code in Rules.link(id, links + accounts.linked)) RadioEngine.dtmf(code)?.let { say(it); return }
+        pendingLink = ""
+        links = listOf(id)
+        accounts.linked = id
+        paint()
+    }
+
+    // ---------- main screen ----------
+
+    private fun aprsOn() = getSharedPreferences("omnilink_track", MODE_PRIVATE).getBoolean("on", false)
+
+    private fun say(text: String) {
+        note = text
+        noteUntil = SystemClock.elapsedRealtime() + 4000L
+        titleView?.text = text
+        main.removeCallbacks(clearNote)
+        main.postDelayed(clearNote, 4100L)
+        paint()
+    }
+    private val clearNote = Runnable { titleView?.text = pages.lastOrNull()?.title.orEmpty(); paint() }
+
+    private fun paint() {
+        val s = state.optString("state")
+        val rx = state.optBoolean("remoteKeyed")
+        face.tx = talking
+        face.status = when {
+            talking -> "TALKING"
+            connected && rx -> "RECEIVING"
+            connected -> "CONNECTED"
+            busy -> if (s == "failed") "RETRYING" else "CONNECTING"
+            else -> "OFFLINE"
+        }
+        face.statusColor = when { talking -> Color.WHITE; connected -> FaceView.GREEN; busy -> FaceView.AMBER; else -> FaceView.GREY }
+        face.account = accounts.current?.let(::label) ?: "No account"
+        val c = currentChannel()
+        val id = c?.optString("id").orEmpty()
+        face.channel = if (digits.isNotEmpty()) "CH $digits" else c?.optString("name")?.ifBlank { "Node $id" } ?: "No channels"
+        face.sub = when {
+            c == null -> "Menu to add one"
+            id in links -> "$id  LINKED"
+            pendingLink == id -> "$id  linking..."
+            else -> "CH ${chan + 1}  node $id"
+        }
+        face.foot = when {
+            SystemClock.elapsedRealtime() < noteUntil -> note
+            busy && !connected -> state.optString("detail")
+            !busy -> "Green connect   Menu settings"
+            else -> "Green link   Menu settings"
+        }
+        val on = aprsOn()
+        face.aprs = if (on) "APRS" else ""
+        face.aprsColor = when {
+            track.optString("aprsProblem").isNotEmpty() -> FaceView.RED
+            track.optLong("aprsSent") > 0 -> FaceView.GREEN
+            else -> FaceView.AMBER
+        }
+        face.invalidate()
+    }
+
+    private fun label(a: JSONObject) = a.optString("name").ifBlank { "Node " + a.optString("node") }
+
+    // ---------- lists and text entry ----------
+
+    private var titleView: TextView? = null
+    private fun px(sp: Float) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics).toInt()
+
+    private fun title(text: String) = TextView(this).apply {
+        this.text = text
+        setTextColor(FaceView.AMBER); setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+        setPadding(px(6f), px(2f), px(6f), px(2f)); maxLines = 2
+        titleView = this
+    }
+
+    private fun frame(vararg views: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(FaceView.BG)
+        views.forEach { addView(it) }
+    }
+
+    private fun open(p: Page) { pages.add(p); show(0) }
+
+    private fun back() { pages.removeAt(pages.size - 1); if (pages.isEmpty()) home() else show(at[pages.size] ?: 0) }
+
+    private fun home() {
+        pages.clear(); at.clear(); list = null; titleView = null; editing = false; testing = false
+        setContentView(face); paint()
+    }
+
+    private val at = HashMap<Int, Int>()
+
+    private fun refresh() { if (pages.isNotEmpty() && !editing) show(list?.selectedItemPosition ?: 0) }
+
+    private fun openLine(i: Int) { at[pages.size] = i; shown[i].go() }
+
+    /** New wording for the open list without rebuilding it, so a button press in progress is not lost. */
+    private fun relabel() {
+        val l = list ?: return
+        shown = pages.last().items()
+        @Suppress("UNCHECKED_CAST")
+        (l.adapter as ArrayAdapter<String>).apply { setNotifyOnChange(false); clear(); addAll(shown.map { it.label }); notifyDataSetChanged() }
+    }
+    private var shown: List<Item> = emptyList()
+
+    private fun show(select: Int) {
+        editing = false
+        val p = pages.last()
+        val items = p.items()
+        shown = items
+        val l = ListView(this).apply {
+            divider = null
+            selector = ColorDrawable(Color.rgb(140, 84, 10))
+            isFocusableInTouchMode = true
+            adapter = object : ArrayAdapter<String>(this@MainActivity, android.R.layout.simple_list_item_1, items.map { it.label }.toMutableList()) {
+                override fun getView(i: Int, v: View?, g: ViewGroup) = (super.getView(i, v, g) as TextView).apply {
+                    setTextColor(Color.WHITE); setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                    minHeight = px(26f); minimumHeight = px(26f); gravity = Gravity.CENTER_VERTICAL; setPadding(px(8f), px(2f), px(8f), px(2f))
+                }
+            }
+            setOnItemClickListener { _, _, i, _ -> openLine(i) }
+            setOnItemLongClickListener { _, _, i, _ -> at[pages.size] = i; val hold = shown[i].hold; hold?.invoke(); hold != null }
+        }
+        list = l
+        setContentView(frame(title(p.title)).apply { addView(l, LinearLayout.LayoutParams(-1, 0, 1f)) })
+        l.requestFocusFromTouch()   // so the first press opens a line instead of only lighting it up
+        if (items.isNotEmpty()) l.setSelection(select.coerceIn(0, items.size - 1))
+    }
+
+    private fun edit(what: String, value: String, max: Int, number: Boolean = false, secret: Boolean = false, done: (String) -> String?) {
+        editing = true
+        val box = EditText(this).apply {
+            setText(value); setTextColor(Color.WHITE); setSingleLine()
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 17f)
+            inputType = when {
+                secret && number -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                secret -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                number -> InputType.TYPE_CLASS_NUMBER
+                else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            }
+            filters = arrayOf(InputFilter.LengthFilter(max))
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            setSelection(text.length)
+        }
+        fun finish() {
+            val error = done(box.text.toString().trim())
+            if (error != null) { say(error); return }
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0)
+            show(at[pages.size] ?: 0)
+        }
+        box.setOnEditorActionListener { _, _, e -> if (e == null || e.action == KeyEvent.ACTION_DOWN) finish(); true }
+        box.setOnKeyListener { _, k, e ->
+            if (k == KeyEvent.KEYCODE_DPAD_CENTER) { if (e.action == KeyEvent.ACTION_UP) finish(); true }
+            else if (k == KeyEvent.KEYCODE_BACK) { if (e.action == KeyEvent.ACTION_UP) show(at[pages.size] ?: 0); true }
+            else false
+        }
+        list = null
+        setContentView(frame(title(what), box))
+        box.requestFocus()
+    }
+
+    private fun pick(what: String, options: List<Pair<String, () -> Unit>>) =
+        open(Page(what) { options.map { (label, set) -> Item(label) { set(); back() } } })
+
+    // ---------- menus ----------
+
+    private fun menu() = open(Page("OmniLink ${BuildConfig.VERSION_NAME}") {
+        listOf(
+            Item("Channels") { channelsPage() },
+            Item(if (busy) "Disconnect" else "Connect") { toggleConnect(); home() },
+            Item("Account: " + (accounts.current?.let(::label) ?: "none")) { accountsPage() },
+            Item("APRS: " + if (aprsOn()) "on" else "off") { aprsPage() },
+            Item("WiFi") { startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
+            Item("Sound") { soundPage() },
+            Item("PTT: " + if (config.pttTap) "tap to talk" else "hold to talk") { config.pttTap = !config.pttTap; refresh() },
+            Item("Button test") { testing = true; open(Page("Press a button") { emptyList() }) },
+            Item("Android settings") { startActivity(Intent(Settings.ACTION_SETTINGS)) },
+        )
+    })
+
+    private fun channelsPage() = open(Page("Channels (hold to edit)") {
+        val c = accounts.channels()
+        (0 until c.length()).map { i ->
+            val o = c.getJSONObject(i)
+            val id = o.optString("id")
+            Item("${i + 1} ${if (id in links) "\u25cf " else ""}${o.optString("name").ifBlank { id }}", hold = { channelPage(i) }) {
+                chan = i; home(); link(id)
+            }
+        } + Item("Add a node") {
+            edit("Node number", "", 7, number = true) { id ->
+                when {
+                    accounts.current == null -> "Add an account first"
+                    !Rules.isNode(id) -> "Node numbers are 3 to 7 digits"
+                    (0 until c.length()).any { c.getJSONObject(it).optString("id") == id } -> "Already in the list"
+                    else -> { c.put(JSONObject().put("id", id).put("name", "")); accounts.save(); null }
+                }
+            }
+        }
+    })
+
+    private fun channelPage(i: Int) {
+        val o = accounts.channels().getJSONObject(i)
+        open(Page(o.optString("name").ifBlank { o.optString("id") }) {
+            listOf(
+                Item("Name: " + o.optString("name")) { edit("Channel name", o.optString("name"), 16) { o.put("name", it); accounts.save(); null } },
+                Item("Delete channel") { pick("Delete it?", listOf("Cancel" to {}, "Delete" to { accounts.channels().remove(i); chan = 0; accounts.save(); pages.removeAt(pages.size - 2); Unit })) },
+            )
+        })
+    }
+
+    private fun accountsPage() = open(Page("Accounts (hold to edit)") {
+        accounts.list.mapIndexed { i, a ->
+            Item((if (i == accounts.index) "\u25cf " else "") + label(a), hold = { accountPage(a) }) {
+                if (i == accounts.index) accountPage(a) else { hangUp(); accounts.index = i; links = emptyList(); chan = 0; home() }
+            }
+        } + Item("Add account") {
+            val a = JSONObject().put("name", "").put("host", "").put("port", 4569).put("intHost", "").put("intPort", 4569).put("node", "")
+                .put("username", "").put("password", "").put("callerId", "").put("pttMode", "key").put("rxGain", 0).put("channels", Rules.starterChannels())
+            accounts.list.add(a); accounts.save(); accountPage(a)
+        }
+    })
+
+    private fun accountPage(a: JSONObject) {
+        fun field(name: String, key: String, max: Int, number: Boolean = false) = Item("$name: " + a.optString(key)) {
+            edit(name, a.optString(key), max, number) {
+                if (number && it.toIntOrNull() !in 1..65535) return@edit "Use 1 to 65535"
+                a.put(key, if (number) it.toInt() else if (key == "callerId") it.uppercase() else it); accounts.save(); null
+            }
+        }
+        open(Page(label(a)) {
+            listOf(
+                field("Name", "name", 40), field("Node", "node", 32), field("External IP", "host", 253), field("External port", "port", 5, true),
+                field("Internal IP", "intHost", 253), field("Internal port", "intPort", 5, true), field("Username", "username", 64),
+                Item("Password: " + if (a.optString("password").isEmpty()) "not set" else "set") {
+                    edit("Password", "", 128, secret = true) { if (it.isNotEmpty()) { a.put("password", it); accounts.save() }; null }
+                },
+                field("Callsign", "callerId", 16),
+                Item("Receive volume: " + a.optInt("rxGain")) {
+                    pick("Receive volume", (2 downTo -2).map { v -> v.toString() to { a.put("rxGain", v); accounts.save() } })
+                },
+                Item("Delete account") {
+                    pick("Delete it?", listOf("Cancel" to {}, "Delete" to { hangUp(); accounts.list.remove(a); accounts.index = 0; accounts.save(); pages.removeAt(pages.size - 2); Unit }))
+                },
+            )
+        })
+    }
+
+    private fun aprsPage() {
+        fun set(k: String, v: Any): String? = Tracker.configure(JSONObject().put(k, v))
+        Tracker.publishNow()
+        open(Page(APRS) {
+            val c = Tracker.configJson()
+            val on = c.optBoolean("on")
+            listOf(
+                Item("APRS and GPS: " + if (on) "on" else "off") {
+                    if (on) { set("on", false); track = JSONObject() }
+                    else {
+                        val error = Tracker.configure(JSONObject().put("aprs", "direct").put("srv", false).put("on", true))
+                        if (error != null) say(error)
+                        else if (!Tracker.allowed()) requestPermissions(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION), 2)
+                        if (error == null && !Tracker.gpsOn()) startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
+                    }
+                    refresh(); paint()
+                },
+                Item("GPS: " + gpsText(on)) { refresh() },
+                Item("Sent: " + ago(track.optLong("aprsSent"))) { say(Tracker.beacon(false) ?: "Sending your position") },
+                Item("Callsign: " + c.optString("call")) { edit("APRS callsign", c.optString("call"), 9) { set("call", it) } },
+                Item("Passcode: " + if (c.optBoolean("hasPass")) "set" else "not set") { edit("APRS passcode", "", 5, number = true, secret = true) { if (it.isEmpty()) null else set("pass", it) } },
+                Item("Every: ${c.optInt("every") / 60} min") { pick("Send every", listOf(1, 2, 3, 5, 10, 15).map { m -> "$m min" to { set("every", m * 60); Unit } }) },
+                Item("Smart beaconing: " + if (c.optBoolean("smart")) "on" else "off") { set("smart", !c.optBoolean("smart")); refresh() },
+                Item("Send after PTT: " + if (c.optBoolean("pttBeacon")) "on" else "off") { set("pttBeacon", !c.optBoolean("pttBeacon")); refresh() },
+            )
+        })
+    }
+
+    private fun gpsText(on: Boolean) = when {
+        !on -> "off"
+        track.optString("problem").isNotEmpty() -> track.optString("problem")
+        !Tracker.gpsOn() -> "off in Android"
+        track.optLong("fix") > 0 -> "position " + ago(track.optLong("fix"))
+        else -> "searching, ${track.optInt("seen")} satellites"
+    }
+
+    private fun ago(t: Long): String {
+        if (track.optString("aprsProblem").isNotEmpty() && t == track.optLong("aprsSent") && t != track.optLong("fix")) return track.optString("aprsProblem")
+        if (t <= 0) return "not yet"
+        val m = (System.currentTimeMillis() - t) / 60_000
+        return if (m < 1) "just now" else "$m min ago"
+    }
+
+    private fun soundPage() = open(Page("Sound") {
+        listOf(
+            Item("Mic boost: ${config.micGainDb} dB") {
+                pick("Mic boost", listOf(0, 3, 6, 9, 12, 18, 24).map { db -> "$db dB" to { config.micGainDb = db; RadioEngine.setMicGainDb(db) } })
+            },
+            Item("Mic: ${config.micSource}") {
+                pick("Mic", listOf("auto", "mic", "voice_rec", "camcorder", "default").map { m -> m to { config.micSource = m; RadioEngine.micSource = m } })
+            },
+        )
+    })
+
+    // ---------- from the radio engine and the tracker ----------
+
+    override fun onRadioState(json: String) {
+        val was = connected
+        state = JSONObject(json)
+        if (!state.optBoolean("tx") && talking && !connected) talking = false
+        if (connected && !was) {
+            links = emptyList()
+            if (pendingLink.isNotEmpty()) link(pendingLink)
+        }
+        if (!connected) links = emptyList()
+        paint()
+    }
+
+    override fun onRadioLevels(rx: Int, tx: Int) {
+        val v = if (talking) tx else rx
+        if (v != face.level) { face.level = v; if (pages.isEmpty()) face.invalidate() }
+    }
+
+    override fun onRadioText(text: String) { if (text.startsWith("TX error")) say(text) }
+    override fun onRadioError(text: String) = say(text)
+
+    override fun onTracker(state: JSONObject) { main.post { track = state; if (pages.isEmpty()) paint() else if (pages.last().title == APRS) relabel() } }
+
+    companion object { private const val APRS = "APRS" }
 }

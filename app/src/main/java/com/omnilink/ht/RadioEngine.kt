@@ -14,7 +14,6 @@ import android.os.Looper
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
-import androidx.core.content.ContextCompat
 import org.json.JSONObject
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -153,7 +152,7 @@ object RadioEngine : IaxClient.Listener {
         if (transmitting) return null
         if (txThread?.isAlive == true) return "PTT finishing; try again"
         if (client.state != IaxClient.State.CONNECTED) return "Not connected"
-        if (ContextCompat.checkSelfPermission(app, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        if (app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             return "Microphone permission is off"
         }
         releaseRequested = false
@@ -398,7 +397,7 @@ object RadioEngine : IaxClient.Listener {
                     rxActive = true
                     rxAudio(true)
                     ampCheckAt = System.currentTimeMillis() + AMP_CHECK_MS
-                } else if (!UhfEngine.active && !transmitting && System.currentTimeMillis() >= ampCheckAt) {
+                } else if (!transmitting && System.currentTimeMillis() >= ampCheckAt) {
                     // The launcher mutes the amp on every PTT release, also in the middle of a long RX burst.
                     ampCheckAt = System.currentTimeMillis() + AMP_CHECK_MS
                     SpeakerAmp.keepOn(app)
@@ -417,9 +416,8 @@ object RadioEngine : IaxClient.Listener {
         t.release()
     }
 
-    /** In UHF mode the UHF side owns the speaker and may relay this audio; otherwise tell the factory launcher. */
     private fun rxAudio(on: Boolean) {
-        if (UhfEngine.active) UhfEngine.networkAudio(on) else if (on) SpeakerAmp.rxStart(app) else SpeakerAmp.rxStop(app)
+        if (on) SpeakerAmp.rxStart(app) else SpeakerAmp.rxStop(app)
     }
 
     private fun stopPlayback() {

@@ -42,15 +42,20 @@ class AppConfig(context: Context) {
         get() = prefs.getString(KEY_MIC_SOURCE, "mic") ?: "mic"
         set(v) = prefs.edit().putString(KEY_MIC_SOURCE, v).apply()
 
-    /** Button codes assigned to PTT in the page; F1 is the ZL8668 side PTT key. */
+    /** One press talks, the next stops: for buttons that can't report being held. */
+    var pttTap: Boolean
+        get() = prefs.getBoolean("ptt_tap", false)
+        set(v) = prefs.edit().putBoolean("ptt_tap", v).apply()
+
+    /** Button codes assigned to PTT in the page; F1 is the ZL8668 side PTT key, the other one the ZL60's. */
     var pttCodes: Set<String>
-        get() = (prefs.getString(KEY_PTT_CODES, "F1") ?: "F1").split('\n').filter { it.isNotBlank() }.toSet()
+        get() = (prefs.getString(KEY_PTT_CODES, PTT_DEFAULT) ?: PTT_DEFAULT).split('\n').filter { it.isNotBlank() }.toSet()
         set(v) = prefs.edit().putString(KEY_PTT_CODES, v.joinToString("\n")).apply()
 
     companion object {
-        const val UI_URL = "file:///android_asset/index.html"
         const val MAX_MIC_GAIN_DB = 24
 
+        private const val PTT_DEFAULT = "F1\nHT_BC:com.zello.ptt"
         private const val KEY_SPEAKER = "loudspeaker"
         private const val KEY_COMM = "communication_mode"
         private const val KEY_BT_AUDIO = "bluetooth_audio"

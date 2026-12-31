@@ -18,7 +18,6 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
-import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -81,7 +80,7 @@ object Tracker : LocationListener {
 
     fun init(context: Context) { app = context.applicationContext }
 
-    fun allowed() = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+    fun allowed() = app.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
     fun gpsOn() = runCatching { gps().isProviderEnabled(LocationManager.GPS_PROVIDER) }.getOrDefault(false)
 

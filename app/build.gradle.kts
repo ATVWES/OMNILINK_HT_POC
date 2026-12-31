@@ -1,4 +1,4 @@
-﻿plugins {
+plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
@@ -9,12 +9,10 @@ android {
 
     defaultConfig {
         applicationId = "com.omnilink.ht"
-        minSdk = 22
+        minSdk = 26
         targetSdk = 33
-        versionCode = 27
-        versionName = "1.7.3-gecko"
-        // The radio is 32-bit ARM; GeckoView ships per-ABI native libs of ~50 MB each.
-        ndk { abiFilters += "armeabi-v7a" }
+        versionCode = 29
+        versionName = "1.7.5-lite4"
     }
 
     buildTypes {
@@ -44,7 +42,4 @@ android {
 }
 
 dependencies {
-    implementation("androidx.appcompat:appcompat:1.6.1")
-    implementation("androidx.core:core-ktx:1.12.0")
-    implementation("org.mozilla.geckoview:geckoview:128.0.20240725162350")
 }
