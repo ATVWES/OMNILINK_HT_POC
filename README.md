@@ -62,10 +62,11 @@ All of this comes from **one** ZL60 (Android 8.1, model `ym_258`).
 
 **On the real radio, with lite4:** it installed as an update and sent voice from the microphone. The person listening heard a short pop from the PTT chirp at the start.
 
+**On the real radio, with lite5, the version here:** it transmits to AllStar and the pop is gone. It leaves out the end of the chirp and the microphone's turn-on click, then fades the voice in. You can talk about 0.65 seconds after pressing PTT; wait for the chirp to end.
+
 **On a PC only, not yet confirmed on a radio:**
-- **lite5**, the version here. It leaves out the end of the chirp and the microphone's turn-on click, then fades the voice in. You can talk about 0.65 seconds after pressing PTT; wait for the chirp to end. Nobody has listened to it on the air yet.
 - **The fixed button map.** The recorded button presses were replayed through it.
-- **The Windows app.** It passed its tests against a pretend radio. The install steps are the ones that worked by hand.
+- **A first install with the Windows app, on a radio still set up by the maker.** It passed its tests against a pretend radio. The install steps are the ones that worked by hand.
 - **Joining WiFi from the PC.** The app types into the radio's own WiFi screen, so it is the part most likely to need fixing.
 
 **Not confirmed at all:** speaker quality, a GPS fix, a position arriving on APRS, and the Windows app on a PC that has never had a radio connected.
