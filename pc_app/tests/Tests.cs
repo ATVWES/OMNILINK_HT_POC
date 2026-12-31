@@ -75,13 +75,13 @@ public static class Tests
         Reset("", "AAA|device|ym_258"); Set("stuck", true); await vm.Poll(); await vm.InstallNow(); Eq("lock stuck", vm.FootText.StartsWith("The maker's install lock did not"), true); Eq("nothing installed", S["version"], "");
         Reset("", "AAA|device|ym_258"); Set("crash", true); await vm.Poll(); await vm.InstallNow(); Eq("did not stay open", vm.FootText.Contains("did not stay open"), true); Eq("zello left on", ((System.Collections.ICollection)S["off"]).Count, 0);
 
-        Reset("1.7.5-lite4", "AAA|device|ym_258"); await vm.Poll(); vm.Apps[0].On = true; vm.Trim = true; await vm.InstallNow(); Eq("repeat install leaves apps on", vm.Apps.All(a => a.On), true);
+        Reset("1.7.5-lite5", "AAA|device|ym_258"); await vm.Poll(); vm.Apps[0].On = true; vm.Trim = true; await vm.InstallNow(); Eq("repeat install leaves apps on", vm.Apps.All(a => a.On), true);
     }
 
     static async Task Editing()
     {
         string log;
-        Reset("1.7.5-lite4", "AAA|device|ym_258"); await vm.Poll(); Eq("read", vm.Accounts.Count, 1); Eq("clean", vm.Dirty.Count, 0); Eq("password not shown", vm.Current.Password, "");
+        Reset("1.7.5-lite5", "AAA|device|ym_258"); await vm.Poll(); Eq("read", vm.Accounts.Count, 1); Eq("clean", vm.Dirty.Count, 0); Eq("password not shown", vm.Current.Password, "");
         vm.Page = 1; Shot("9-accounts");
         vm.Current.Name = "Home & \"node\" é"; vm.Current.Channels[2].Name = "Parrot's"; vm.Up.Execute(vm.Current.Channels[2]);
         vm.Page = 2; Shot("10-channels"); Eq("dirty", string.Join(",", vm.Dirty), "accounts,channels");

@@ -96,7 +96,7 @@ public static class FakeAdb
         {
             if (Str("lock") != "1") { Console.Write("Failure [Restrict installation applications]\n"); return 1; }
             if (Yes("otherkey")) { Console.Write("Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Package com.omnilink.ht signatures do not match the previously installed version; ignoring!]\n"); return 1; }
-            S["version"] = "1.7.5-lite4"; Console.Write("Success\n"); return 0;
+            S["version"] = "1.7.5-lite5"; Console.Write("Success\n"); return 0;
         }
         if (c.StartsWith("run-as com.omnilink.ht pm enable")) { S["menu"] = true; return 0; }
         if (c.StartsWith("cmd package set-home-activity")) { S["home"] = c.Split(' ').Last(); Console.Write("Success\n"); return 0; }

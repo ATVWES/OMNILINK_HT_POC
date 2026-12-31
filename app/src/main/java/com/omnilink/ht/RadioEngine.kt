@@ -288,6 +288,7 @@ object RadioEngine : IaxClient.Listener {
                 if (rec != null) { srcName = name; break }
             }
             if (rec == null) throw IllegalStateException("Microphone unavailable")
+            val start = TxStart(if (chirp != null) AFTER_CHIRP else MIC_WARM_UP, FADE_IN)
             chirp?.let { c -> chirp = null; SpeakerAmp.awaitChirp(c) { transmitting } }
             if (!transmitting) return
             rec.startRecording()
@@ -302,7 +303,8 @@ object RadioEngine : IaxClient.Listener {
                     off += n
                 }
                 if (off < FRAME) continue
-                frames++
+                if (!relay && !start.pass(frame)) continue
+                if (frames++ == 0) Log.i(TAG, "PTT timing: first voice sent +${SystemClock.elapsedRealtime() - pressedAt}ms")
                 rawPeak = max(rawPeak, levelOf(frame))
                 val g = if (relay) 1f else micGain
                 if (g != 1f) for (i in frame.indices) frame[i] = (frame[i] * g).toInt().coerceIn(-32768, 32767).toShort()
@@ -465,6 +467,9 @@ object RadioEngine : IaxClient.Listener {
     private const val TAG = "OmniLinkHT"
     private const val RATE = 8000
     private const val FRAME = 160
+    private const val AFTER_CHIRP = RATE * 160 / 1000   // 160 ms: the end of the chirp still in the radio's buffers
+    private const val MIC_WARM_UP = RATE * 60 / 1000
+    private const val FADE_IN = RATE * 30 / 1000
     private const val PREBUFFER_MS = 60L
     private const val MIC_SWITCH_SETTLE_MS = 40L
     private const val RX_HANG_MS = 800L

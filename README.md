@@ -4,7 +4,7 @@ A light version of OmniLink HT made only for the **KSUN ZL60** PoC radio, and a 
 
 The ZL60 has about 400 MB of memory, and the normal OmniLink was closed by Android for lack of it. This version uses plain Android screens and does three things: **AllStar over IAX2, PTT, and APRS/GPS**. It has no UHF or DMR, because the ZL60 has no two-way radio module.
 
-> **Early test version, 1.7.5-lite4. Read "What has been tested" before you use it.** No accounts, addresses, call signs or passwords are included. You enter your own.
+> **Early test version, 1.7.5-lite5. Read "What has been tested" before you use it.** No accounts, addresses, call signs or passwords are included. You enter your own.
 
 ## Install with the Windows app
 
@@ -60,18 +60,21 @@ All of this comes from **one** ZL60 (Android 8.1, model `ym_258`).
 - It connected to an AllStar node, and the radio's PTT signal reached the app.
 - Every button's signal was recorded from the radio.
 
+**On the real radio, with lite4:** it installed as an update and sent voice from the microphone. The person listening heard a short pop from the PTT chirp at the start.
+
 **On a PC only, not yet confirmed on a radio:**
-- **lite4**, the version here, with the fixed button map and account editing from the PC. The recorded button presses were replayed through the map.
+- **lite5**, the version here. It leaves out the end of the chirp and the microphone's turn-on click, then fades the voice in. You can talk about 0.65 seconds after pressing PTT; wait for the chirp to end. Nobody has listened to it on the air yet.
+- **The fixed button map.** The recorded button presses were replayed through it.
 - **The Windows app.** It passed its tests against a pretend radio. The install steps are the ones that worked by hand.
 - **Joining WiFi from the PC.** The app types into the radio's own WiFi screen, so it is the part most likely to need fixing.
 
-**Not confirmed at all:** microphone and speaker quality, a GPS fix, a position arriving on APRS, and the Windows app on a PC that has never had a radio connected.
+**Not confirmed at all:** speaker quality, a GPS fix, a position arriving on APRS, and the Windows app on a PC that has never had a radio connected.
 
 ## Install by hand
 
 ```
 adb shell setprop ro.build.install 1
-adb install -r -g OmniLinkHT_1.7.5-lite4_KSUN_ZL60-debug.apk
+adb install -r -g OmniLinkHT_1.7.5-lite5_KSUN_ZL60-debug.apk
 adb shell pm grant com.omnilink.ht android.permission.WRITE_SECURE_SETTINGS
 adb shell run-as com.omnilink.ht pm enable com.omnilink.ht/.HomeMenu
 adb shell cmd package set-home-activity com.omnilink.ht/.HomeMenu

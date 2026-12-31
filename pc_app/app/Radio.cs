@@ -101,7 +101,7 @@ namespace OmniLinkZl60
     {
         public const string App = "com.omnilink.ht";
         /// <summary>The light version inside this app. Older ones are offered the update.</summary>
-        public const int NeedLite = 4;
+        public const int NeedLite = 5;
         const string Apk = "/data/local/tmp/omnilink.apk";
         readonly Adb adb;
         public Radio(Adb adb) { this.adb = adb; }
