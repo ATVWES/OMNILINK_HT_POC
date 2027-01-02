@@ -44,11 +44,13 @@ object Tracker : LocationListener {
     private const val RETRY_MAX_MS = 600_000L
     private val URL_RE = Regex("^https://[A-Za-z0-9.-]+(:\\d{1,5})?(/[A-Za-z0-9._~/-]*)?$")
     private val PASS_RE = Regex("^\\d{1,5}$")
-    private val FLAGS = mapOf("on" to false, "smart" to true, "pttBeacon" to true, "srv" to true, "mice" to true)
+    private val FLAGS = mapOf("on" to false, "smart" to true, "pttBeacon" to true, "srv" to true, "mice" to true, "msgs" to false)
     private val NUMBERS = mapOf("every" to (180 to 15..900), "high" to (60 to 20..90), "fast" to (90 to 30..300),
         "low" to (5 to 2..15), "slow" to (20 to 5..60), "turn" to (28 to 10..60), "isport" to (14580 to 1..65535))
     private val TEXTS = mapOf("call" to ("" to Aprs.CALL), "aprs" to ("off" to Regex("^(off|direct)$")), "ishost" to ("noam.aprs2.net" to Regex("^[A-Za-z0-9.-]{1,120}$")), "symbol" to ("/>" to Regex("^/[!-{}]$")), "comment" to ("" to Regex("^[ -{}]{0,36}$")),
         "status" to ("Off Duty" to Regex("^(${Aprs.STATUS.keys.joinToString("|")})$")))
+    /** Quick messages until the owner changes them in the PC setup app. */
+    private val QUICK = listOf("QSL", "Yes", "No", "On my way", "Running late", "At home", "Call me on AllStar", "Where are you?", "73")
     private val KEY_RE = Regex("^[A-Za-z0-9_-]{20,100}$")
 
     @Volatile var listener: Listener? = null
@@ -99,6 +101,8 @@ object Tracker : LocationListener {
         FLAGS.forEach { (k, d) -> put(k, prefs.getBoolean(k, d)) }
         NUMBERS.forEach { (k, n) -> put(k, prefs.getInt(k, n.first)) }
         TEXTS.forEach { (k, t) -> put(k, prefs.getString(k, t.first)) }
+        put("quick", prefs.getString("quick", null)?.let { q -> runCatching { JSONArray(q) }.getOrNull() } ?: JSONArray(QUICK))
+        put("contacts", runCatching { JSONArray(prefs.getString("contacts", "[]")) }.getOrDefault(JSONArray()))
     }
 
     /** Saves the given settings; returns an error for the user, or null. */
@@ -113,7 +117,16 @@ object Tracker : LocationListener {
         if (call.isNotEmpty() && !Aprs.CALL.matches(call)) return "Use your ham call and SSID, like W1AW-9. GMRS calls can't go on APRS"
         if (call.isEmpty() && m.optString("aprs", "off") != "off") return "Enter your ham call sign first"
         for ((k, t) in TEXTS) if (k != "call" && m.has(k) && !t.second.matches(m.optString(k))) return "That setting can't be used"
+        if (m.optBoolean("msgs")) {
+            if (call.isEmpty()) return "Enter your ham call sign on the APRS page first"
+            if (pass.isEmpty() && prefs.getString("pass", "").isNullOrEmpty()) return "Add your APRS passcode on the APRS page first"
+        }
+        val contacts = m.optJSONArray("contacts")?.let { contacts(it) ?: return "That contact can't be used" }
+        val quick = m.optJSONArray("quick")?.let { q -> (0 until q.length()).map { q.optString(it).trim() } }
+        if (quick != null && (quick.size > 20 || !quick.all { AprsChat.TEXT.matches(it) })) return "That quick message can't be used"
         prefs.edit().apply {
+            if (quick != null) putString("quick", JSONArray(quick.distinct()).toString())
+            if (contacts != null) putString("contacts", contacts.toString())
             if (url != null) putString("url", url)
             if (key.isNotEmpty()) putString("key", key)
             if (pass.isNotEmpty()) putString("pass", pass)
@@ -122,8 +135,27 @@ object Tracker : LocationListener {
             TEXTS.keys.forEach { if (m.has(it)) putString(it, if (it == "call") call else m.optString(it)) }
             if (call.isEmpty()) putString("aprs", "off")
         }.apply()
+        if (m.keys().asSequence().all { it == "t" || it == "contacts" || it == "quick" }) return null
         h.post { retryMs = RETRY_MIN_MS; problem = ""; aprsProblem = ""; stopGps(); startIfOn() }
+        AprsMail.apply()
         return null
+    }
+
+    /** APRS contacts as they are kept: a call sign or phone number each, a name or none, sorted. Null when one can't be used. */
+    private fun contacts(from: JSONArray): JSONArray? {
+        val all = (0 until from.length()).map { i ->
+            val c = from.optJSONObject(i) ?: return null
+            val call = AprsChat.address(c.optString("call")) ?: return null
+            call to c.optString("name").filter { it >= ' ' }.trim().take(16)
+        }
+        return JSONArray(all.distinctBy { it.first }.sortedBy { it.second.ifEmpty { it.first }.lowercase() }.take(50).map { JSONObject().put("call", it.first).put("name", it.second) })
+    }
+
+    /** What APRS messages need to log in, or null when they are off. They work with position sending off too. */
+    fun mailLogin(): AprsLink.Login? {
+        val c = configJson(); val pass = prefs.getString("pass", "").orEmpty()
+        if (!c.optBoolean("msgs") || c.optString("call").isEmpty() || pass.isEmpty()) return null
+        return AprsLink.Login(c.optString("ishost"), c.optInt("isport"), c.optString("call"), pass)
     }
 
     private fun flag(k: String) = prefs.getBoolean(k, FLAGS.getValue(k))
@@ -233,7 +265,8 @@ object Tracker : LocationListener {
         if (pass.isEmpty()) { aprsProblem = "Add your APRS passcode"; return }
         val at = Aprs.Point(l.latitude, l.longitude, if (l.hasSpeed()) l.speed.toDouble() else null, if (l.hasBearing()) l.bearing.toDouble() else null, battery())
         val line = Aprs.packet(c.optString("call"), at, c.optString("symbol"), c.optString("comment").trim(), c.optBoolean("mice"), c.optString("status"))
-        val error = Aprs.send(c.optString("ishost"), c.optInt("isport"), c.optString("call"), pass, BuildConfig.VERSION_NAME.substringBefore('-'), listOf(line))
+        // With messages on, a login of its own would push the message connection out.
+        val error = if (AprsMail.offer(line)) null else Aprs.send(c.optString("ishost"), c.optInt("isport"), c.optString("call"), pass, BuildConfig.VERSION_NAME.substringBefore('-'), listOf(line))
         aprsProblem = error.orEmpty()
         if (error == null) aprsSent = System.currentTimeMillis()
         else if (aprsTries++ < 3 && "passcode" !in error) h.postDelayed(aprsAgain, RETRY_MIN_MS)

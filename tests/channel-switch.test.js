@@ -6,7 +6,7 @@ const path = require('node:path');
 const src = fs.readFileSync(path.join(__dirname, '../app/src/main/assets/olht/app.js'), 'utf8');
 const cut = (a, b) => { const i = src.indexOf(a), j = src.indexOf(b, i); assert(i >= 0 && j > i, a); return src.slice(i, j); };
 const code = cut('  function sendDtmf(code)', '  // ---------- main screen navigation') + cut('  function pickChannel(i)', '  let menuIdx') +
-  cut('    onText(t) {', '    onDirectory()').replace('onText(t)', 'function onText(t)').replace(/\},\s*$/, '}');
+  cut('    onText(t) {', '    // The PC setup app reads the settings').replace('onText(t)', 'function onText(t)').replace(/\},\s*$/, '}');
 
 function radio(state, links, stored) {
   const sent = [], store = { links: stored || links };

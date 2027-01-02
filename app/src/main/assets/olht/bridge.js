@@ -1,7 +1,7 @@
 // GeckoView replacement for the WebView window.AndroidHT bridge: async native messaging behind the same API.
 (function () {
   'use strict';
-  const st = { state: '{"state":"idle"}', bt: false, version: '', micGain: 0, micSource: 'auto' };
+  const st = { state: '{"state":"idle"}', bt: false, version: '', micGain: 0, micSource: 'auto', pttTap: false };
   const port = browser.runtime.connectNative('olht');
   const send = (m) => { try { port.postMessage(m); } catch (e) { /* port closed */ } };
   const ht = () => window.HT;
@@ -21,6 +21,8 @@
     releaseAll: () => send({ t: 'releaseAll' }),
     getVersion: () => st.version,
     getMicGain: () => st.micGain,
+    getPttTap: () => st.pttTap,
+    setPttTap: (on) => { st.pttTap = !!on; send({ t: 'pttTap', on: st.pttTap }); },
     setMicGain: (db) => { st.micGain = Number(db) || 0; send({ t: 'micGain', db: st.micGain }); },
     getMicSource: () => st.micSource,
     setMicSource: (src) => { st.micSource = String(src); send({ t: 'micSource', src: st.micSource }); },
@@ -36,18 +38,24 @@
     trackConfig: () => st.track,
     setTrack: (c) => send(Object.assign({ t: 'trackConfig' }, c)),
     setGps: (on) => send({ t: 'gpsPower', on: !!on }),
+    mail: () => st.mail,
+    askMail: (m) => send(Object.assign({ t: 'mail' }, m)),
     beaconNow: () => send({ t: 'beacon' }),
     askTrack: () => send({ t: 'trackState' }),
     editText: (field) => send({ t: 'edit', field: field }),
     setPttCodes: (codes, learning) => send({ t: 'pttCodes', codes: codes || null, learning: !!learning }),
+    pcDone: (id, error, data, reload) => send({ t: 'pcDone', id: id, error: error, data: data, reload: !!reload }),
     reportChannelImport: (status, count) => send({ t: 'channelImportStatus', status: status, count: count }),
     reportAllstarImport: (status, count) => send({ t: 'allstarImportStatus', status: status, count: count }),
   };
 
+  // The page's own script may still be loading when the request arrives.
+  function toPc(m) { const h = ht(); if (h && h.pc) h.pc(m); else setTimeout(() => toPc(m), 200); }
+
   let started = false;
   function start(m) {
-    st.state = m.state || st.state; st.bt = !!m.bt; st.version = m.version || ''; st.micGain = Number(m.micGain) || 0; st.micSource = m.micSource || 'auto';
-    st.uhf = !!m.uhf; st.dmr = !!m.dmr; st.uhfZones = m.uhfZones || null; st.dmrContacts = m.dmrContacts || null; st.track = m.track || null;
+    st.state = m.state || st.state; st.bt = !!m.bt; st.version = m.version || ''; st.micGain = Number(m.micGain) || 0; st.pttTap = !!m.pttTap; st.micSource = m.micSource || 'auto';
+    st.uhf = !!m.uhf; st.dmr = !!m.dmr; st.uhfZones = m.uhfZones || null; st.dmrContacts = m.dmrContacts || null; st.track = m.track || null; st.mail = m.mail || null;
     if (started) return;
     started = true;
     // Seed the account configured natively so the page's placeholder preset is never used.
@@ -80,7 +88,11 @@
       case 'uhf': if (h) h.onUhf(m.s); break;
       case 'track': if (h) h.onTrack(m.s); break;
       case 'trackConfig': st.track = m.c; if (h) h.onTrackConfig(); break;
+      case 'mail': st.mail = m.s; if (h) h.onMail(); break;
+      case 'mailNew': if (h) h.onNewMail(m.call, m.text); break;
+      case 'wake': if (h) h.warmUp(); break;
       case 'level': if (h) h.onLevel(m.rx, m.tx); break;
+      case 'pc': toPc(m.m); break;
       case 'text': if (h) h.onText(m.text); break;
       case 'button': if (h) h.onButton(m.state, m.code, m.key); break;
       case 'openSettings': if (h) h.openSettings(); break;

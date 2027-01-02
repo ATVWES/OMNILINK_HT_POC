@@ -60,9 +60,8 @@
   .leds { display: flex; height: calc(var(--u) * 11); margin-top: calc(var(--u) * 2); }
   .leds b { flex: 1; margin-right: 1px; background: #26313d; }
   .leds b.on { background: #fff; } .leds b.r.on { background: #ff5b4d; }
-  .vol { flex: none; display: flex; align-items: center; color: #ff5b4d; font-size: calc(var(--u) * 11.5); }
-  .vol div { width: calc(var(--u) * 34); height: calc(var(--u) * 6); margin-left: calc(var(--u) * 4); background: #2b4a6b; }
-  .vol i { display: block; height: 100%; background: #ff5b4d; }
+  .pwr { flex: none; display: flex; align-items: center; color: #ff5b4d; font-size: calc(var(--u) * 11.5); }
+  .pwr[hidden] { display: none; }
 
   /* Blue strip: what the radio is doing, and the channel number. */
   .strip { flex: none; display: flex; justify-content: space-between; align-items: center; height: calc(var(--u) * 21); padding: 0 calc(var(--u) * 6); background: var(--bar); font-size: calc(var(--u) * 15); }
@@ -87,6 +86,16 @@
   .screen .keys .gear { display: flex; align-items: center; justify-content: center; color: var(--amber); }
   .gear .cog { width: calc(var(--u) * 23); height: calc(var(--u) * 23); fill: currentColor; }
 
+  /* The wide key above them opens the APRS message log. Amber face while a message waits to be read. */
+  .msgrow { flex: none; height: calc(var(--u) * 34); padding: calc(var(--u) * 3) calc(var(--u) * 3) 0; background: #17191d; }
+  .msgrow[hidden] { display: none; }
+  .screen .msgrow button { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; padding: calc(var(--u) * 2) 0 0; font-size: calc(var(--u) * 15); white-space: nowrap; }
+  .msgrow .env { position: relative; width: calc(var(--u) * 20); height: calc(var(--u) * 14); margin-right: calc(var(--u) * 7); fill: none; stroke: var(--amber); stroke-width: 1.8; stroke-linejoin: round; }
+  .msgrow span { position: relative; }
+  .msgrow button:active .face { fill: #3a4350; }
+  .screen .msgrow .new { color: #000; } .msgrow .new .env { stroke: #000; } .msgrow .new .face { fill: url(#faceAmber); }
+  .screen .msgrow .sel { outline: none; } .msgrow .sel .rim { fill: url(#rimSel); }
+
   /* ---------- floating PTT ---------- */
   /* An on-screen talk key that lives in the audio display and matches the keys below it. app.js places it and draws its shape.
      Small: as wide as DISCONNECT, over the colour band. Medium: full width, over the colour band. Large: replaces the display. */
@@ -99,11 +108,11 @@
 
   .toast { position: fixed; left: 50%; bottom: 22vh; transform: translateX(-50%); z-index: 20; background: rgba(34, 34, 34, .93); color: #fff; padding: 8px 14px; border-radius: 8px;
            font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; max-width: 90vw; text-align: center; }
-  .toast.show { opacity: 1; }
+  .toast.show { opacity: 1; } .toast.mail { bottom: calc(var(--u) * 84); left: 3vw; right: 3vw; transform: none; max-width: none; background: #1c4478; border: 1px solid var(--cyan); overflow-wrap: anywhere; }
 
   /* ---------- modals ---------- */
   .modal { position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: 10; display: none; align-items: center; justify-content: center; background: rgba(0, 0, 0, .67); padding: 6px; }
-  .modal.open { display: flex; }
+  .modal.open { display: flex; } .modal.warm:not(.open) { display: flex; opacity: .004; pointer-events: none; }
   .modal form { width: 100%; max-width: 440px; max-height: 100%; overflow-y: auto; background: var(--navy); color: var(--text); border: 1px solid var(--line);
                 border-radius: 12px; padding: 14px 16px; box-shadow: 0 8px 30px rgba(0, 0, 0, .67); -webkit-user-select: text; user-select: text; }
   .modal h3 { margin: 0 0 10px; font-size: 17px; color: var(--amber); letter-spacing: .5px; }
@@ -145,6 +154,15 @@
   .modal .chrow .id { flex: none; margin-left: 8px; color: var(--dim); font-size: 13px; }
   .modal .chrow.on { border-color: #2fd26a; background: #10261a; } .modal .chrow.on .id { color: var(--green); }
   #reRxTone, #reTxTone { margin-top: 6px; } #gpState { white-space: pre-line; color: var(--text); }
+  #msList .chrow, #msThread .chrow { flex-wrap: wrap; } #msList .id, #msThread .id { font-size: 12px; }
+  #ctList .chrow { flex-wrap: wrap; } #ctList .t { flex: 1 1 60%; } #ctList .id:not(:empty) { flex: 0 1 auto; margin-left: auto; padding-left: 8px; }
+  #msThread .chrow .t { flex: 1 1 60%; } #msThread .chrow .id { flex: 1 0 100%; margin: 2px 0 0; text-align: left; }
+  #msList .chrow p, #msThread .chrow p { flex: 1 0 100%; margin: 4px 0 0; font: 14px/1.35 Roboto, sans-serif; text-transform: none; letter-spacing: 0; overflow-wrap: anywhere; }
+  #msList .chrow p { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex-basis: 0; flex: 1 1 100%; }
+  #msList .chrow.new { border-color: var(--amber); } #msList .chrow.new .t { color: var(--amber); }
+  #msThread .chrow.mine { background: #12283f; } #msThread .bad .id { color: #ff8a70; } #msState { color: var(--text); }
+  .modal .pick { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .modal .pick::after { content: '\25BE'; float: right; color: var(--cyan); } #ctQ { color: var(--text); font-size: 15px; }
+  .aprs.mail { color: var(--amber); }
   /* UHF rows: name with the frequency under it, so neither is cut short on the radio's narrow screen. */
   #rfList .chrow { flex-wrap: wrap; } #rfList .chrow .t { flex: 1 1 60%; } #rfList .chrow .id { flex: 1 0 100%; margin: 2px 0 0 26px; text-align: left; }
   @media (max-width: 260px) { .modal .sethead h3 { min-width: 0; margin: 0 4px; font-size: 13px; } .modal .sethead button { padding: 6px 8px; } }
@@ -162,6 +180,7 @@
   <linearGradient id="rimSel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9fbff"/><stop offset=".2" stop-color="#4fd8e8"/><stop offset="1" stop-color="#22b3c6"/></linearGradient>
   <linearGradient id="faceBlack" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b2d31"/><stop offset=".35" stop-color="#121316"/><stop offset="1" stop-color="#08090a"/></linearGradient>
   <linearGradient id="faceRed" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d42a20"/><stop offset="1" stop-color="#7a100d"/></linearGradient>
+  <linearGradient id="faceAmber" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffc870"/><stop offset="1" stop-color="#e8962a"/></linearGradient>
   <linearGradient id="faceGreen" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f9a48"/><stop offset="1" stop-color="#0a4a20"/></linearGradient>
 </defs></svg>
 <div class="screen" id="screen">
@@ -173,11 +192,12 @@
   <div class="meterrow">
     <button class="acctbtn" id="acctBtn" type="button" tabindex="-1" aria-label="Next account">A</button>
     <div class="meter"><div class="track" id="track"></div><div class="leds" id="leds"></div></div>
-    <div class="vol lcd"><span id="volName">VOL</span><div><i id="volBar"></i></div></div>
+    <div class="pwr lcd" id="pwrText" hidden></div>
   </div>
   <div class="strip lcd" id="strip"><span id="modeText"></span><span id="chanText"></span></div>
   <div class="scope"><canvas id="scope"></canvas>
     <div class="fptt" id="fptt" role="button" aria-label="Hold to talk"><svg class="cap" aria-hidden="true"><path class="rim"/><path class="face"/></svg><span>PTT</span></div></div>
+  <div class="msgrow" id="msgRow" hidden><button type="button" id="msgBtn" tabindex="-1"><svg class="cap" viewBox="0 0 234 31" preserveAspectRatio="none" aria-hidden="true"><path class="rim"/><path class="face"/></svg><svg class="env" viewBox="0 0 20 14" aria-hidden="true"><path d="M1 1h18v12H1z M1 1l9 7 9-7"/></svg><span></span></button></div>
   <div class="keys">
     <button type="button" class="chanbtn" id="chanBtn" tabindex="-1" aria-label="Channel list"><svg class="cap" viewBox="0 0 70 42" preserveAspectRatio="none" aria-hidden="true"><path class="rim" d="M5.9 8.7Q8 1 16.0 1.0L62.0 1.0Q69 1 68.7 8.0L67.4 32.0Q67 41 58.0 41.0L19.0 41.0Q10 41 5.2 35.0L4.2 33.7Q0.5 29 2.1 23.2Z"/><path class="face" d="M9.4 12.8Q11 7 17.0 7.0L60.0 7.0Q65 7 64.7 12.0L63.4 31.5Q63 37.5 57.0 37.5L18.5 37.5Q12.5 37.5 8.8 32.8L8.1 31.9Q5 28 6.4 23.2Z"/></svg><span>CH</span></button>
     <button type="button" class="conn" id="conn" tabindex="-1"><svg class="cap" viewBox="0 0 90 42" preserveAspectRatio="none" aria-hidden="true"><path class="rim" d="M1.3 8.0Q1 1 8.0 1.0L82.0 1.0Q89 1 88.7 8.0L87.4 32.0Q87 41 78.0 41.0L12.0 41.0Q3 41 2.6 32.0Z"/><path class="face" d="M5.3 12.0Q5 7 10.0 7.0L80.0 7.0Q85 7 84.7 12.0L83.4 31.5Q83 37.5 77.0 37.5L13.0 37.5Q7 37.5 6.6 31.5Z"/></svg><span id="connText">CONNECT</span></button>
@@ -198,6 +218,7 @@
       <button type="button" class="menuitem" data-view="bt">Buttons &amp; Bluetooth</button>
       <button type="button" class="menuitem" data-view="fptt">Floating PTT</button>
       <button type="button" class="menuitem" id="gpsMenu" data-view="gps">GPS tracking</button>
+      <button type="button" class="menuitem" id="msMenu" data-view="msgs">APRS messages</button>
       <button type="button" class="menuitem" id="advBtn">Audio &amp; advanced</button>
       <label for="micGain">Mic gain</label>
       <select id="micGain"><option value="0">0 dB</option><option value="3">+3 dB</option><option value="6">+6 dB</option><option value="9">+9 dB</option><option value="12">+12 dB</option><option value="15">+15 dB</option><option value="18">+18 dB</option><option value="21">+21 dB</option><option value="24">+24 dB</option></select>
@@ -262,12 +283,15 @@
       <label for="rpChan">RF channel</label><select id="rpChan"></select>
       <label for="rpAcct">PoC account</label><select id="rpAcct"></select>
       <label for="rpNode">PoC channel</label><select id="rpNode"></select>
+      <label for="rpGain">RF to PoC volume</label><select id="rpGain"><option value="0">No boost</option><option value="3">+3 dB</option><option value="6">+6 dB</option><option value="9">+9 dB</option><option value="12">+12 dB</option><option value="15">+15 dB</option><option value="18">+18 dB</option><option value="21">+21 dB</option><option value="24">+24 dB</option><option value="27">+27 dB</option><option value="30">+30 dB</option></select>
       <label class="chk"><input type="checkbox" id="rpMon"> Hear the relay on the speaker</label>
       <p class="note">What the radio hears on the RF channel goes to the PoC channel, and the other way round. PTT is off while repeating. Link only services that may be joined on the air: do not join ham and GMRS.</p>
     </div>
 
     <div class="setview" id="view-bt">
       <div id="btMap"></div>
+      <label class="chk"><input type="checkbox" id="pttTap"> Tap PTT to talk, tap again to stop</label>
+      <p class="note">For a button that lets go while you hold it. It stops by itself after 2 minutes.</p>
       <button type="button" class="wide" id="btClear">Clear all button assignments</button>
       <label class="chk"><input type="checkbox" id="btAudio"> Use Bluetooth headset / speaker-mic for audio</label>
       <p class="note">Pair the Bluetooth device in Android settings first. When on, RX audio and the PTT microphone use the Bluetooth headset.</p>
@@ -301,6 +325,26 @@
         <label for="apPort">Port</label><input id="apPort" inputmode="numeric" maxlength="5">
       </div>
       <p class="note">APRS.fi positions are public. Private Server positions are only for you.</p>
+    </div>
+
+    <div class="setview" id="view-msgs">
+      <label class="chk"><input type="checkbox" id="msOn"> Receive messages</label>
+      <p class="note" id="msState"></p>
+      <button type="button" class="wide" id="msNew">New message</button>
+      <div id="msList"></div>
+      <p class="note">Goes over WiFi or cell data, not UHF. Anyone can read APRS messages. Uses the call sign and passcode from the APRS page.</p>
+    </div>
+
+    <div class="setview" id="view-msg">
+      <label>To</label><button type="button" class="wide pick" id="msPick"></button>
+      <div id="msToBox"><label for="msTo">Call, or phone number</label><input id="msTo" maxlength="20" placeholder="W1AW-9"></div>
+      <div id="msQuickBox"><label for="msQuick">Quick message</label><select id="msQuick"></select></div>
+      <label for="msText">Message</label><input id="msText" maxlength="67" placeholder="Up to 67 letters">
+      <p class="note" id="msPhone">Goes to this phone as a text. Its owner must sign up at aprs.wiki first. Anyone can see the number and the message.</p>
+      <button type="button" class="wide hot" id="msSend">Send</button>
+      <label class="chk" id="msSaveRow"><input type="checkbox" id="msSave"> <span>Save contact</span></label>
+      <div id="msThread"></div>
+      <button type="button" class="wide danger" id="msDel">Delete messages</button>
     </div>
 
     <div class="setview" id="view-beacon">
@@ -371,6 +415,23 @@
   </form>
 </div>
 
+<div class="modal" id="ctModal">
+  <form id="ctForm" autocomplete="off">
+    <div class="sethead"><button type="button" id="ctBack">&#8249; Back</button><h3>Send to</h3></div>
+    <div id="ctList"></div>
+    <p class="note">Hold Select (or long-press) on a contact to delete it.</p>
+  </form>
+</div>
+
+<div class="modal" id="ctAsk">
+  <form id="ctAskForm" autocomplete="off">
+    <h3>Delete contact?</h3>
+    <p class="note" id="ctQ"></p>
+    <button type="button" class="wide danger" id="ctYes">Yes</button>
+    <button type="button" class="wide" id="ctNo">No</button>
+  </form>
+</div>
+
 <div class="modal" id="chanMenu">
   <form id="chanMenuForm" autocomplete="off">
     <h3 id="cmTitle">Channel</h3>
@@ -438,6 +499,7 @@
 </div>
 
 <script src="rf.js"></script>
+<script src="pc.js"></script>
 <script src="bridge.js"></script>
 </body>
 </html>

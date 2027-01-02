@@ -47,6 +47,7 @@ object RadioEngine : IaxClient.Listener {
     private var dtmfPtt = false
     /** Per-account receive volume trim (account setting -2..+2, RX_STEP_DB each). */
     @Volatile private var rxGain = 1f
+    @Volatile private var rxGainDb = 0.0
     @Volatile private var micGain = 1f
 
     /** auto | mic | voice_rec | camcorder | default */
@@ -56,6 +57,9 @@ object RadioEngine : IaxClient.Listener {
     fun setMicGainDb(db: Int) {
         micGain = Math.pow(10.0, db.coerceIn(0, 24) / 20.0).toFloat()
     }
+    /** Repeat Mode: boost in dB for what UHF hears on its way to the network. */
+    @Volatile var relayGainDb = RelayVolume.USUAL_DB
+        set(v) { field = v.coerceIn(0, RelayVolume.MAX_DB) }
     private var wanted = false
     private var retry = 0
     private var state = IaxClient.State.IDLE
@@ -116,7 +120,8 @@ object RadioEngine : IaxClient.Listener {
         routes = list
         routeIdx = 0
         dtmfPtt = o.optString("pttMode") == "dtmf"
-        rxGain = Math.pow(10.0, o.optInt("rxGain", 0).coerceIn(-2, 2) * RX_STEP_DB / 20.0).toFloat()
+        rxGainDb = o.optInt("rxGain", 0).coerceIn(-2, 2) * RX_STEP_DB
+        rxGain = Math.pow(10.0, rxGainDb / 20.0).toFloat()
         wanted = true
         retry = 0
         main.removeCallbacks(reconnect)
@@ -262,6 +267,8 @@ object RadioEngine : IaxClient.Listener {
         var rec: AudioRecord? = null
         var frames = 0
         var rawPeak = 0
+        var rawSum = 0.0   // Repeat Mode only
+        var rawTop = 0
         var srcName = ""
         var keyed = false
         var chirp: SpeakerAmp.Chirp? = null
@@ -277,7 +284,7 @@ object RadioEngine : IaxClient.Listener {
             if (transmitting && !relay) chirp = SpeakerAmp.startChirp(app, communicationAudio)
             val chirpMs = SystemClock.elapsedRealtime() - pressedAt
             Thread.sleep(MIC_SWITCH_SETTLE_MS)
-            val sources = when (if (relay) "mic" else micSource) {
+            val sources = when (if (relay) UhfEngine.relaySource else micSource) {
                 "mic" -> listOf("MIC" to MediaRecorder.AudioSource.MIC)
                 "voice_rec" -> listOf("VOICE_RECOGNITION" to MediaRecorder.AudioSource.VOICE_RECOGNITION, "MIC" to MediaRecorder.AudioSource.MIC)
                 "camcorder" -> listOf("CAMCORDER" to MediaRecorder.AudioSource.CAMCORDER, "MIC" to MediaRecorder.AudioSource.MIC)
@@ -295,6 +302,7 @@ object RadioEngine : IaxClient.Listener {
             Log.i(TAG, "PTT timing: chirp started +${chirpMs}ms, mic live +${SystemClock.elapsedRealtime() - pressedAt}ms")
             Log.i(TAG, "TX mic source=$srcName state=${rec.recordingState} routed=${rec.routedDevice?.let { "${it.productName}/type${it.type}" }}")
             val frame = ShortArray(FRAME)
+            val volume = RelayVolume()
             while (transmitting) {
                 var off = 0
                 while (off < FRAME && transmitting) {
@@ -305,8 +313,10 @@ object RadioEngine : IaxClient.Listener {
                 if (off < FRAME) continue
                 frames++
                 rawPeak = max(rawPeak, levelOf(frame))
-                val g = if (relay) 1f else micGain
-                if (g != 1f) for (i in frame.indices) frame[i] = (frame[i] * g).toInt().coerceIn(-32768, 32767).toShort()
+                if (relay) for (s in frame) { rawSum += s.toDouble() * s; rawTop = max(rawTop, kotlin.math.abs(s.toInt())) }
+                val g = micGain
+                if (relay) volume.apply(frame, relayGainDb + UhfEngine.relayBoostDb)
+                else if (g != 1f) for (i in frame.indices) frame[i] = (frame[i] * g).toInt().coerceIn(-32768, 32767).toShort()
                 txLevel = max(txLevel, levelOf(frame))
                 client.sendVoice(G711.encode(frame))
             }
@@ -316,7 +326,8 @@ object RadioEngine : IaxClient.Listener {
         } finally {
             transmitting = false
             chirp?.let { c -> SpeakerAmp.awaitChirp(c) { false } }
-            Log.i(TAG, "TX done source=$srcName frames=$frames rawPeakLevel=$rawPeak/100 gain=${"%.1f".format(micGain)}x")
+            if (relay && frames > 0) Log.i(TAG, "Relay heard ${"%.1f".format(10 * log10(rawSum / frames / FRAME / (32768.0 * 32768.0) + 1e-12))}dB, top $rawTop")
+            Log.i(TAG, "TX done source=$srcName frames=$frames rawPeakLevel=$rawPeak/100 gain=${if (relay) "${relayGainDb}+${UhfEngine.relayBoostDb}dB relay" else "%.1fx".format(micGain)}")
             runCatching { rec?.stop() }
             rec?.release()
             if (!relay) MicRoute.restore()
@@ -383,9 +394,26 @@ object RadioEngine : IaxClient.Listener {
         var idleSince = 0L
         var rxActive = false
         var ampCheckAt = 0L
+        val gate = RelayGate()
         try {
             while (playing) {
                 val pcm = rxQueue.poll(100, TimeUnit.MILLISECONDS)
+                if (UhfEngine.active) {
+                    // Repeat Mode: only real sound keys UHF, and only that is passed on.
+                    rxActive = false
+                    val was = gate.open
+                    val now = SystemClock.elapsedRealtime()
+                    val open = if (pcm == null) gate.idle(now) else gate.frame(pcm, rxGainDb, now)
+                    if (open != was) {
+                        Log.i(TAG, if (open) "Relay: network talking" else if (pcm == null) "Relay: network quiet, no packets" else "Relay: network quiet, silent packets")
+                        UhfEngine.networkAudio(open)
+                        // The transmitter needs a moment to come up and listeners' squelch to open; the sound waits in the queue.
+                        if (open) Thread.sleep(RELAY_LEAD_MS)
+                    }
+                    if (open && pcm != null) t.write(pcm, 0, pcm.size)
+                    continue
+                }
+                if (gate.open) { gate.reset(); UhfEngine.networkAudio(false) }
                 if (pcm == null) {
                     if (idleSince == 0L) idleSince = System.currentTimeMillis()
                     if (rxActive && System.currentTimeMillis() - idleSince > RX_HANG_MS) {
@@ -398,7 +426,7 @@ object RadioEngine : IaxClient.Listener {
                     rxActive = true
                     rxAudio(true)
                     ampCheckAt = System.currentTimeMillis() + AMP_CHECK_MS
-                } else if (!UhfEngine.active && !transmitting && System.currentTimeMillis() >= ampCheckAt) {
+                } else if (!transmitting && System.currentTimeMillis() >= ampCheckAt) {
                     // The launcher mutes the amp on every PTT release, also in the middle of a long RX burst.
                     ampCheckAt = System.currentTimeMillis() + AMP_CHECK_MS
                     SpeakerAmp.keepOn(app)
@@ -412,14 +440,16 @@ object RadioEngine : IaxClient.Listener {
         } catch (e: Exception) {
             Log.w(TAG, "RX playback stopped: ${e.message}")
         }
+        if (gate.open) UhfEngine.networkAudio(false)
         if (rxActive) rxAudio(false)
         runCatching { t.stop() }
         t.release()
     }
 
-    /** In UHF mode the UHF side owns the speaker and may relay this audio; otherwise tell the factory launcher. */
+    /** In UHF mode the UHF side owns the speaker; otherwise tell the factory launcher. */
     private fun rxAudio(on: Boolean) {
-        if (UhfEngine.active) UhfEngine.networkAudio(on) else if (on) SpeakerAmp.rxStart(app) else SpeakerAmp.rxStop(app)
+        if (UhfEngine.active) return
+        if (on) SpeakerAmp.rxStart(app) else SpeakerAmp.rxStop(app)
     }
 
     private fun stopPlayback() {
@@ -470,6 +500,7 @@ object RadioEngine : IaxClient.Listener {
     private const val PREBUFFER_MS = 60L
     private const val MIC_SWITCH_SETTLE_MS = 40L
     private const val RX_HANG_MS = 800L
+    private const val RELAY_LEAD_MS = 500L   // the queue holds 1000 ms
     private const val AMP_CHECK_MS = 500L
     private const val RX_STEP_DB = 5.0
     private const val DIGIT_GAP_MS = 120L

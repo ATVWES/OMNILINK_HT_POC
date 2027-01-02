@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Drives the UHF/DMR module of the AnySecu W6 PRO (Unisoc SC8541E) on analog and DMR channels: channel, receive audio and PTT.
- * Repeat mode is not supported here yet. Port, messages and switches are the ones its factory "Poc-DMR" app uses;
+ * In Repeat Mode it moves the same switches as the factory app's "gateway". Port, messages and switches are the ones its factory "Poc-DMR" app uses;
  * that app has to be closed; this one can't close it or see whether it is running.
  *
  * Never read /sys/class/misc/flyscale_misc: doing so restarted the radio.
@@ -29,6 +29,9 @@ object AnySecuUhf : UhfRadio {
     @Volatile override var listener: UhfEngine.Listener? = null
     @Volatile override var active = false; private set
     override val dmr get() = available()
+    // Measured on the radio 2027-01-02: "mic" records only zeros while relaying and "voice_rec" hears the room. "camcorder" is the
+    // second input; with HEADSET_MIC on it carries the module, about 20 dB louder than the room and without hum.
+    override val relaySource get() = "camcorder"
 
     private lateinit var app: Context
     private val main = Handler(Looper.getMainLooper())
@@ -45,6 +48,11 @@ object AnySecuUhf : UhfRadio {
     @Volatile private var caller = 0         // DMR ID of whoever is being received; 0 = not known
     private var callerTries = 0
     @Volatile private var keyed = false
+    @Volatile private var keyedByNet = false // Repeat Mode: the network is being sent out on UHF
+    @Volatile private var relay = false
+    @Volatile private var netActive = false
+    private var netBlocked = false
+    private var userVolume = -1              // what the volume keys were set to before Repeat Mode
     private var version = ""
     private var detail = ""
     private var chan: JSONObject? = null
@@ -104,7 +112,39 @@ object AnySecuUhf : UhfRadio {
     }
 
     override fun relay(on: Boolean) {
-        if (on) fail("Repeat Mode is not available on this radio yet")
+        relay = on
+        if (on) wantMic = false
+        h.post {
+            netBlocked = false
+            if (on) { if (active && ready) relayOn() } else relayOff()
+        }
+    }
+
+    private fun relayOn() {
+        unkey()
+        write(RELAY_SWITCH, "1")
+        // The network reaches UHF through Android's own volume, so at zero nothing would be sent.
+        if (userVolume < 0) userVolume = keyVolume()
+        setKeyVolume((audio().getStreamMaxVolume(stream()) * RELAY_VOLUME).toInt().coerceAtLeast(1))
+        speaker()
+        pollSoon()
+    }
+
+    private fun relayOff() {
+        unkey()
+        main.post { RadioEngine.relayPtt(false) }
+        relayState("0"); write(RELAY_SWITCH, "0"); write(HEADSET_MIC, "0")
+        if (userVolume >= 0) { setKeyVolume(userVolume); userVolume = -1 }
+        speaker()
+    }
+
+    /** Sends the network out on UHF while someone there is talking and the channel is free. */
+    private fun followNetwork() {
+        if (!relay || !active || !ready || !channelSet) return
+        if (!netActive) {
+            netBlocked = false
+            if (keyedByNet) unkey()
+        } else if (!keyed && rx == 0 && !netBlocked && !RadioEngine.isTransmitting) key(true)
     }
 
     override fun ptt(on: Boolean): String? {
@@ -114,20 +154,25 @@ object AnySecuUhf : UhfRadio {
             return null
         }
         if (!active) return "UHF mode is off"
+        if (relay) return "Repeat Mode is on"
         if (!ready) return "UHF radio is starting"
         if (!channelSet) return "Pick a UHF channel first"
         if (digital && dmrId == 0) return "Set your DMR ID in RF Settings first"
         if (rx != 0) return "Channel is busy"   // the factory app also refuses to transmit while receiving
         wantMic = true
-        h.post { if (wantMic) key() }
+        h.post { if (wantMic) key(false) }
         return null
     }
 
-    override fun networkAudio(on: Boolean) {}
+    /** Someone on AllStar started or stopped talking (from RadioEngine, which goes by the sound). */
+    override fun networkAudio(on: Boolean) {
+        netActive = on
+        if (relay && active) h.post(::followNetwork)
+    }
 
     override fun stateJson(): String = JSONObject().put("on", active).put("ready", ready).put("detail", detail).put("version", version)
         .put("rx", rx).put("caller", caller).put("signal", if (rx != 0) 100 else 0)   // the module only reports signal or no signal
-        .put("tx", keyed).put("net", false).put("relay", false).toString()
+        .put("tx", keyed).put("net", keyedByNet).put("relay", relay).toString()
 
     // ---------- module thread ----------
 
@@ -141,7 +186,7 @@ object AnySecuUhf : UhfRadio {
         }
         if (!setSpeed()) { runCatching { Os.close(f) }; portFailed(); return }
         write(PTT, "0")   // in case an earlier run died while transmitting
-        write(MIC, "0")
+        write(MIC, "0"); relayNow = ""; relayState("0")
         // The module is often already on, in whatever state it was left: always begin with a fresh start.
         write(POWER, "0"); SystemClock.sleep(POWER_OFF_MS); write(POWER, "1")
         fd = f
@@ -169,6 +214,7 @@ object AnySecuUhf : UhfRadio {
         ready = true; detail = ""; rx = 0; volume = -1
         speaker()
         applyChannel()
+        if (relay) relayOn()
         publish()
         h.removeCallbacks(poll); h.postDelayed(poll, POLL_IDLE_MS)
     }
@@ -198,9 +244,10 @@ object AnySecuUhf : UhfRadio {
     }
 
     private fun close() {
-        unkey()
+        relay = false; netActive = false
+        relayOff()
         h.removeCallbacksAndMessages(null)
-        write(MIC, "0"); write(HEADSET_MIC, "0")
+        write(MIC, "0"); write(HEADSET_MIC, "0"); write(NET_TO_UHF, "0")
         rx = 0; ready = false; channelSet = false
         speaker()
         stopGuard()
@@ -219,6 +266,7 @@ object AnySecuUhf : UhfRadio {
             if (!active || !ready) return
             if (read(POWER) != "1") {   // the factory app switches the module off when it closes
                 unkey(); rx = 0; speaker()
+                if (relay) main.post { RadioEngine.relayPtt(false) }
                 ready = false; channelSet = false
                 write(POWER, "1")
                 helloTries = 0; hello()
@@ -227,6 +275,7 @@ object AnySecuUhf : UhfRadio {
             if (keyed) {
                 guardSay("t")
                 if (SystemClock.elapsedRealtime() - keyedAt > limitS * 1000L) {
+                    netBlocked = keyedByNet   // wait for the network to go quiet before sending again
                     wantMic = false; unkey(); fail("Transmit time limit (${limitS}s)")
                 }
             } else {
@@ -234,6 +283,7 @@ object AnySecuUhf : UhfRadio {
                 val v = wantedVolume()
                 if (channelSet && v != volume) { volume = v; ask(AnySecuProtocol.SET_VOLUME, byteArrayOf(v.toByte())) }
                 if (rx != 0) { speaker(); askCaller() }
+                if (relay) { if (rx != 0) main.post { RadioEngine.relayPtt(true) } else followNetwork() }
             }
             h.postDelayed(this, if (keyed || rx != 0) POLL_BUSY_MS else POLL_IDLE_MS)
         }
@@ -256,21 +306,29 @@ object AnySecuUhf : UhfRadio {
         rx = v
         caller = 0; callerTries = 0
         speaker()
+        if (relay) main.post { RadioEngine.relayPtt(on) }
         publish()
         pollSoon()
     }
 
-    private fun key() {
+    private fun key(net: Boolean) {
         if (keyed || !active || !ready || !channelSet || rx != 0 || (digital && dmrId == 0)) return
         h.removeCallbacks(micOff)
         guardSay("t")
-        write(MIC, "1")
-        write(HEADSET_MIC, if (headset()) "1" else "0")
-        if (!wantMic) { micOff.run(); return }
-        keyed = true; keyedAt = SystemClock.elapsedRealtime()
+        if (net) {
+            // The same switches, in the same order, as the factory app's network to UHF relay.
+            relayState("1"); write(NET_TO_UHF, "1"); write(MIC, "1")
+            if (!headset()) write(HEADSET_MIC, "1")
+        } else {
+            write(MIC, "1")
+            write(HEADSET_MIC, if (headset()) "1" else "0")
+        }
+        if (!net && !wantMic) { micOff.run(); return }
+        keyed = true; keyedByNet = net; keyedAt = SystemClock.elapsedRealtime()
         write(PTT, "1")
         if (read(PTT) != "1") { unkey(); fail("UHF transmit failed"); return }
-        Log.i(TAG, "UHF TX on")
+        if (net) write(SPEAKER, "0")
+        Log.i(TAG, if (net) "UHF TX on (network)" else "UHF TX on")
         publish()
         pollSoon()
     }
@@ -281,14 +339,15 @@ object AnySecuUhf : UhfRadio {
         for (i in 1..5) { write(PTT, "0"); if (read(PTT) == "0") { off = true; break } }
         Log.i(TAG, "UHF TX off after ${SystemClock.elapsedRealtime() - keyedAt}ms confirmed=$off")
         if (!off) { write(POWER, "0"); fail("UHF did not confirm stop - UHF module switched off") }
-        keyed = false
+        if (keyedByNet) relayState("0")
+        keyed = false; keyedByNet = false
         guardSay("i")
         h.postDelayed(micOff, MIC_OFF_MS)   // the factory app lets the last words out first
         publish()
         if (active) pollSoon()
     }
 
-    private val micOff = Runnable { write(MIC, "0"); write(HEADSET_MIC, "0") }
+    private val micOff = Runnable { write(NET_TO_UHF, "0"); write(MIC, "0"); write(HEADSET_MIC, "0") }
 
     private fun fail(msg: String) {
         Log.w(TAG, msg)
@@ -305,24 +364,30 @@ object AnySecuUhf : UhfRadio {
     /** Module audio reaches the speaker or headset only while a signal is being received. */
     private fun speaker() {
         val on = active && ready && rx != 0 && !keyed
-        val plug = on && headset()
-        put(RX_AUDIO, if (on && keyVolume() > 0) "1" else "0")
-        put(SPEAKER, if (on && !plug) "1" else "0")
+        if (relay && !keyed) { relayState(if (on) "1" else "0"); put(HEADSET_MIC, if (on) "1" else "0") }
+        val plug = on && !relay && headset()
+        put(RX_AUDIO, if (on && (relay || keyVolume() > 0)) "1" else "0")
+        put(SPEAKER, if (on && !relay && !plug) "1" else "0")   // the factory app keeps the speaker off while it relays
         put(HEADSET, if (plug) "1" else "0")
     }
 
     /** The volume the keys change while this app is open. */
     private fun stream() = if (RadioEngine.communicationAudio) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC
     private fun keyVolume() = audio().getStreamVolume(stream())
+    private fun setKeyVolume(v: Int) { runCatching { audio().setStreamVolume(stream(), v, 0) }.onFailure { Log.w(TAG, "UHF volume: ${it.message}") } }
 
     /** The module has its own volume, 1 to 9; it follows the volume keys. */
     private fun wantedVolume(): Int {
+        if (relay) return RELAY_MODULE_VOLUME
         val max = audio().getStreamMaxVolume(stream()).coerceAtLeast(1)
         return ((keyVolume() * 9 + max - 1) / max).coerceIn(1, 9)
     }
 
     // ---------- switches ----------
 
+    private var relayNow = ""
+    /** Written only when it changes; the sound driver acts on every write. */
+    private fun relayState(v: String) { if (relayNow != v) { relayNow = v; write(RELAY_STATE, v) } }
     private fun put(f: File, v: String) { if (read(f) != v) write(f, v) }
     private fun read(f: File) = runCatching { f.readText().trim() }.getOrDefault("")
     private fun write(f: File, v: String) { runCatching { f.writeText(v) }.onFailure { Log.w(TAG, "UHF switch ${f.path}: ${it.message}") } }
@@ -425,6 +490,8 @@ object AnySecuUhf : UhfRadio {
     private const val PORT = "/dev/ttyS1"
     private const val PORT_SETUP = "0:0:18b1:0:3:1c:7f:15:4:0:1:0:11:13:1a:0:12:f:17:16:0:0:0"
     private val RELAY_STATE = File("/sys/kernel/relay_state/relay_state")
+    private val RELAY_SWITCH = File("/sys/kernel/relay_switch/relay_switch")
+    private val NET_TO_UHF = gpio(223)
     private val POWER = gpio(190)
     private val PTT = gpio(188)
     private val BUSY = gpio(189)          // 0 while a signal is being received
@@ -433,6 +500,8 @@ object AnySecuUhf : UhfRadio {
     private val RX_AUDIO = gpio(183)
     private val SPEAKER = gpio(233)
     private val HEADSET = gpio(249)
+    private const val RELAY_MODULE_VOLUME = 9   // the factory app uses 4 with its own sound tuning file; without that 9 came in at a good level
+    private const val RELAY_VOLUME = 0.28       // the factory app sets 7 of 25; to be tuned by ear
     private const val POWER_OFF_MS = 300L
     private const val REPLY_MS = 500L
     private const val CALLER_TRIES = 6

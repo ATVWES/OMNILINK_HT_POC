@@ -38,7 +38,7 @@
             android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
             android:exported="true"
             android:launchMode="singleTask"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustNothing">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -70,6 +70,18 @@
             android:name=".RadioKeepAliveService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback|microphone" />
+
+        <!-- Lets any button wake the screen. Stays off until it is turned on in Android's Accessibility settings. -->
+        <service
+            android:name=".WakeKeysService"
+            android:exported="true"
+            android:label="@string/wake_keys_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/wake_keys" />
+        </service>
 
         <receiver
             android:name=".BootReceiver"

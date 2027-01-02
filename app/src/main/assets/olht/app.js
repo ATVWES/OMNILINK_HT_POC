@@ -43,9 +43,9 @@
 
   // ---------- helpers ----------
   let toastTimer = 0;
-  function toast(msg) {
-    const el = $('toast'); el.textContent = msg; el.classList.add('show');
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  function toast(msg, ms) {
+    const el = $('toast'); el.textContent = msg; el.classList.remove('mail'); el.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), ms || 2600);
   }
   const vibrate = (ms) => { if (navigator.vibrate) navigator.vibrate(ms); };
   const account = () => (S.accounts.length ? S.accounts[((S.idx % S.accounts.length) + S.accounts.length) % S.accounts.length] : null);
@@ -143,7 +143,7 @@
   // ---------- main screen navigation ----------
   // Focus ring walked by Left/Right: channel line, account letter, CH (channel list), CONNECT and the settings gear.
   // While the channel line is highlighted, Left/Right step through channels instead.
-  const ring = () => ['+line', '+acct', '+chan', '+conn', '+gear'];
+  const ring = () => ['+line', '+acct', '+msg', '+chan', '+conn', '+gear'];
   const ringItem = () => ring()[S.sel] || '';
   function selItem(item) { const i = ring().indexOf(item); if (i >= 0) S.sel = i; }
   function moveSel(dir) {
@@ -153,7 +153,7 @@
   }
   function sideKey(dir) { if (ringItem() === '+line') (U.mode ? stepUhf : stepChannel)(dir); else moveSel(dir); }
   // Up/Down jump between the screen's rows: channel line, account letter, then CH / CONNECT / gear (bottom).
-  const ROWS = [['+line'], ['+acct'], ['+chan', '+conn', '+gear']];
+  const ROWS = [['+line'], ['+acct'], ['+msg'], ['+chan', '+conn', '+gear']];
   function moveRow(dir) {
     const item = ringItem();
     const row = Math.max(0, ROWS.findIndex((r) => r.indexOf(item) >= 0));
@@ -162,6 +162,7 @@
   }
   function activate() {
     const item = ringItem();
+    if (item === '+msg') { openSettings('msgs'); return; }
     if (U.mode && item !== '+gear' && item !== '+acct') {
       if (item === '+conn') stepZone(1); else showRfChannels();
       return;
@@ -363,9 +364,11 @@
     return Math.max(0, Math.min(i, uhfChans().length - 1));
   }
   const uhfChan = () => uhfChans()[uhfIdx()] || null;
+  const repGain = () => (U.rep.gain === undefined ? 15 : U.rep.gain);   // dB added to analog audio on its way to the network
+  const sendUhfConfig = () => N.uhfConfig({ save: U.save, limit: U.limit, monitor: !!U.rep.mon, dmrId: RF.dmrId(U.dmrId), gain: repGain() });
   function sendUhf() {
     const c = uhfChan();
-    N.uhfConfig({ save: U.save, limit: U.limit, monitor: !!U.rep.mon, dmrId: RF.dmrId(U.dmrId) });
+    sendUhfConfig();
     N.uhfChannel(c ? RF.wire(c, U.power) : null);
   }
   function enterUhf() {
@@ -549,6 +552,7 @@
   }
   function paintRep() {
     const r = U.rep, z = zoneList[r.zone] || zoneList[0], a = S.accounts[r.acct] || S.accounts[0];
+    $('rpGain').value = String(repGain());
     $('rpOn').checked = r.on; $('rpMon').checked = !!r.mon;
     options($('rpZone'), zoneOptions(), r.zone);
     options($('rpChan'), z.channels.length ? z.channels.map((c, i) => [i, (i + 1) + '  ' + uhfName(c)]) : [['', 'No channels in this zone']], r.chan);
@@ -579,12 +583,20 @@
     }
   })();
   const ledEls = Array.prototype.slice.call($('leds').children);
-  let level = 0;
+  const ledDb = ledEls.map((b) => Number(b.getAttribute('data-db')));
+  let level = 0, ledsOn = 0;
   // Native level is 0..100 over -45..0 dBFS.
   function setLevel(pct) {
     level = Math.max(0, Math.min(100, Number(pct) || 0));
-    const db = pct > 0 ? pct * 0.45 - 45 : -999;
-    ledEls.forEach((b) => b.classList.toggle('on', Number(b.getAttribute('data-db')) <= db));
+    if (!modalOpen()) paintLeds();
+  }
+  // Touches only the lights that change. Behind an open menu it waits; the display timer catches up afterwards.
+  function paintLeds() {
+    const db = level > 0 ? level * 0.45 - 45 : -999;
+    let n = 0;
+    while (n < LED_N && ledDb[n] <= db) n++;
+    for (; ledsOn < n; ledsOn++) ledEls[ledsOn].classList.add('on');
+    for (; ledsOn > n; ledsOn--) ledEls[ledsOn - 1].classList.remove('on');
   }
 
   // Audio display under the blue strip. It stays still: flat and dark when quiet, and it lights up in place while audio is
@@ -595,7 +607,7 @@
   const NOISE = []; for (let i = 0; i < COLS * BANDS; i++) NOISE.push(Math.random());   // fixed grain, never moves
   const recent = PEAKS.map(() => 0);   // last few received levels; each peak follows its own slightly delayed one
   const amp = PEAKS.map(() => 0);
-  let scopeIdle = false;
+  let scopeIdle = false, band = null;
   function sizeScope() {
     const c = $('scope'), r = window.devicePixelRatio || 1;
     c.width = Math.max(1, Math.round(c.clientWidth * r)); c.height = Math.max(1, Math.round(c.clientHeight * r));
@@ -612,12 +624,24 @@
       vals.push(Math.min(1, v));
     }
     g.fillStyle = '#02060c'; g.fillRect(0, 0, w, h);
-    // colour band
-    for (let r = 0; r < BANDS; r++) for (let i = 0; i < COLS; i++) {
-      const n = NOISE[r * COLS + i], t = Math.min(1, vals[i] * (0.45 + 0.75 * n) + loud * 0.22 * n * n);
-      const x = Math.floor(i * cw), y = Math.floor(split + r * rh);
-      g.fillStyle = 'rgb(' + Math.round(6 + 130 * t * t) + ',' + Math.round(24 + 14 * n + 190 * t) + ',' + Math.round(70 + 26 * n + 145 * t) + ')';
-      g.fillRect(x, y, Math.floor((i + 1) * cw) - x, Math.floor(split + (r + 1) * rh) - y);
+    // colour band, written as pixels: one drawing call instead of 1,440
+    if (h > split) {
+      if (!band || band.width !== w || band.height !== h - split) { band = g.createImageData(w, h - split); band.data.fill(255); }
+      const d = band.data;
+      for (let r = 0; r < BANDS; r++) {
+        const y0 = Math.floor(split + r * rh) - split, y1 = Math.floor(split + (r + 1) * rh) - split;
+        if (y1 <= y0) continue;
+        for (let i = 0; i < COLS; i++) {
+          const n = NOISE[r * COLS + i], t = Math.min(1, vals[i] * (0.45 + 0.75 * n) + loud * 0.22 * n * n);
+          const red = Math.round(6 + 130 * t * t), green = Math.round(24 + 14 * n + 190 * t), blue = Math.round(70 + 26 * n + 145 * t);
+          for (let x = Math.floor(i * cw), x1 = Math.floor((i + 1) * cw); x < x1; x++) {
+            const at = (y0 * w + x) * 4;
+            d[at] = red; d[at + 1] = green; d[at + 2] = blue;
+          }
+        }
+        for (let y = y0 + 1; y < y1; y++) d.copyWithin(y * w * 4, y0 * w * 4, (y0 + 1) * w * 4);
+      }
+      g.putImageData(band, 0, split);
     }
     // grid
     g.fillStyle = '#1f4166';
@@ -636,7 +660,9 @@
     g.fillStyle = '#fff'; g.beginPath(); g.moveTo(w / 2 - m, 0); g.lineTo(w / 2 + m, 0); g.lineTo(w / 2, m); g.fill();
   }
   setInterval(() => {
-    if (document.hidden || (fp.on && fp.size === 'l')) return;   // the large talk key covers the display
+    if (document.hidden || modalOpen()) return;   // nothing moves behind an open menu, so the menu stays quick
+    paintLeds();
+    if (fp.on && fp.size === 'l') return;   // the large talk key covers the display
     const receiving = U.mode ? uhfState.rx === 2 && !onAir() : !onAir() && S.radio.state === 'connected' && Date.now() - S.lastRx < 400;
     // UHF reports signal strength, not loudness, so its display gets a little movement of its own.
     recent.unshift(receiving ? (U.mode ? level / 100 * (0.55 + 0.45 * Math.random()) : level / 100) : 0); recent.pop();
@@ -670,12 +696,13 @@
   // Blue strip, left side: what the radio is doing now.
   // On DMR, the name of whoever is talking takes the place of RECEIVE and TRANSMIT.
   const talker = (id) => { const c = uhfChan(); return c && c.dmr && id ? RF.contactName(people, id) || 'ID ' + id : ''; };
+  const setClass = (el, c) => { if (el.className !== c) el.className = c; };
   function paintMode() {
     if (U.mode) {
       const u = uhfState, m = !u.ready ? ['STARTING', ''] : U.rep.on ? (u.tx ? ['POC > RF', 'tx'] : u.rx === 2 ? ['RF > POC', 'rx'] : S.radio.state === 'connected' ? ['REPEAT ON', ''] : ['POC OFFLINE', 'err'])
         : onAir() ? [talker(RF.dmrId(U.dmrId)).toUpperCase() || 'TRANSMIT', 'tx'] : u.rx === 2 ? [talker(u.caller).toUpperCase() || 'RECEIVE', 'rx'] : u.rx === 1 ? ['BUSY', ''] : [uhfChan() ? 'STANDBY' : 'NO CHANNEL', ''];
       if ($('modeText').textContent !== m[0]) $('modeText').textContent = m[0];
-      $('strip').className = 'strip lcd ' + m[1];
+      setClass($('strip'), 'strip lcd ' + m[1]);
       return;
     }
     const st = S.radio.state, tx = pttHeld || S.radio.tx;
@@ -684,7 +711,7 @@
     const m = st === 'failed' ? ['FAILED', 'err'] : st === 'connecting' ? ['CONNECTING', '']
       : st !== 'connected' ? ['OFFLINE', ''] : tx ? [String((account() || {}).callerId || '').toUpperCase() || 'TRANSMIT', 'tx'] : Date.now() < S.switchUntil ? ['SWITCHING', ''] : rx ? [(S.talker || 'RECEIVE').toUpperCase(), 'rx'] : [linked ? 'LINKED' : 'NOT LINKED', ''];
     if ($('modeText').textContent !== m[0]) $('modeText').textContent = m[0];
-    $('strip').className = 'strip lcd ' + m[1];
+    setClass($('strip'), 'strip lcd ' + m[1]);
   }
 
   function paintChan(tx) {
@@ -722,13 +749,14 @@
     $('acctBtn').classList.toggle('sel', sel === '+acct');
     $('acctBtn').textContent = 'U'; $('acctBtn').setAttribute('aria-label', 'UHF \u2013 tap for AllStar');
     const low = U.power === 'low' || (U.power === 'chan' && c && !c.high);
-    $('volName').textContent = 'PWR'; $('volBar').style.width = (c ? (low ? 35 : 100) : 0) + '%';
+    $('pwrText').hidden = !c; $('pwrText').textContent = low ? 'PWR-L' : 'PWR-H';   // transmit power
     paintMode(); applyFp();
   }
 
   function paint() {
+    paintMsgBar();
     if (U.mode) { paintUhf(); return; }
-    $('volName').textContent = 'VOL';
+    $('pwrText').hidden = true;
     const a = account();
     const r = S.radio;
     const tx = pttHeld || r.tx;
@@ -747,14 +775,13 @@
     $('acctBtn').classList.toggle('sel', ringItem() === '+acct');
     $('acctBtn').setAttribute('aria-label', a ? 'Account: ' + acctLabel(a) + ' \u2013 tap for next' : 'No accounts');
     $('acctBtn').textContent = a ? String.fromCharCode(65 + S.accounts.indexOf(a) % 26) : '-';
-    $('volBar').style.width = (a ? ((Number(a.rxGain) || 0) + 3) * 20 : 0) + '%';   // account receive volume, -2..+2
     paintChan(tx);
     paintMode();
     applyFp();
   }
   setInterval(() => {
     if (!U.mode) $('linkline').classList.toggle('rx', !(pttHeld || S.radio.tx) && (S.radio.remoteKeyed || Date.now() - S.lastRx < 400));
-    paintMode();
+    if (!modalOpen()) paintMode();
   }, 150);
 
 
@@ -796,7 +823,10 @@
       const c = trackConf(); track = s || track;
       if (c && s && s.gps !== undefined && s.gps !== c.gps) { c.gps = s.gps; paintTrackConfig(); } else paintTrack();
     },
-    onTrackConfig() { paintTrackConfig(); paint(); },
+    warmUp: warmUp,
+    onTrackConfig() { fillQuick(); paintTrackConfig(); paint(); paintMail(); if ($('ctModal').classList.contains('open')) openContacts(ctCall); },
+    onMail() { paintMail(); paintMsgBar(); paintMailCount(); paintAprsIcon(); },
+    onNewMail(call, text) { toast(whoIs(call) + ': ' + text, 8000); $('toast').classList.add('mail'); },
     onText(t) {
       // app_rpt sends its network as "L T27339,T1000,R2000"; show only the user count, not the raw list.
       t = String(t || '').replace(/\0/g, '').trim();
@@ -809,6 +839,40 @@
       // The node reports no links at all: stop showing an old one as linked. New links get time to appear in the report.
       if (!nodes.length && S.links.length && Date.now() - S.linkAt > 40000) { S.links = []; paint(); }
       if (nodes.length !== S.users) { S.users = nodes.length; paint(); }
+    },
+    // The PC setup app reads the settings, or sends new ones. After a change the page starts over, so no old copy is left in use.
+    pc(m) {
+      const s = { accounts: S.accounts, idx: S.idx, zones: hasUhf ? zoneList : null, uhf: U };
+      if (m.do === 'read') { N.pcDone(m.id, '', window.OLPC.read(s)); return; }
+      const mine = () => Object.keys(localStorage).filter((k) => k.indexOf('olht.') === 0);
+      if (m.do === 'copy') {   // everything, passwords included, for another radio
+        const page = {};
+        mine().forEach((k) => { if (load(k, null) !== null) page[k] = localStorage.getItem(k); });
+        page[K.acct] = JSON.stringify(S.accounts); page[K.uhf] = JSON.stringify(U);
+        if (hasUhf) { page[K.zones] = JSON.stringify(zoneList); page[K.people] = JSON.stringify(people); }
+        N.pcDone(m.id, '', { page: page }); return;
+      }
+      if (onAir()) { N.pcDone(m.id, 'The radio is transmitting. Try again when it is done'); return; }
+      if (repeating()) { N.pcDone(m.id, 'Repeat mode is on. Turn it off on the radio first'); return; }
+      if (m.do === 'paste') {
+        const p = window.OLPC.paste(m.page);
+        if (p.error) { N.pcDone(m.id, p.error); return; }
+        if (U.mode) N.uhfOn(false);
+        N.radioDisconnect();
+        mine().forEach((k) => localStorage.removeItem(k));
+        Object.keys(p.set).forEach((k) => localStorage.setItem(k, p.set[k]));
+        N.pcDone(m.id, '', { saved: true }, true);
+        setTimeout(() => location.reload(), 300);
+        return;
+      }
+      const c = window.OLPC.change(s, m, RF);
+      if (c.error) { N.pcDone(m.id, c.error); return; }
+      if (!m.accounts && !m.zones && m.power === undefined && m.limit === undefined && m.gain === undefined) { N.pcDone(m.id, '', { saved: true }); return; }
+      if (c.accountsChanged) { N.radioDisconnect(); save(K.idx, c.idx); if (c.idx !== S.idx || c.accounts.every((a) => a.node !== (account() || {}).node)) save(K.links, []); }
+      save(K.acct, c.accounts); save(K.uhf, c.uhf);
+      if (hasUhf) save(K.zones, c.zones);
+      N.pcDone(m.id, '', { saved: true }, true);
+      setTimeout(() => location.reload(), 300);
     },
     onDirectory() { $('linkText').textContent = ''; paint(); },
     onButton(type, code, label) { buttonEvent(type === 'down', code, label); },
@@ -845,6 +909,30 @@
   }
   function release(action) { if (action === 'ptt') pttUp(); else if (action === 'green') kfSelectUp(); }
   // One entry point for native radio buttons/OEM intents (HT.onButton) and desktop keyboards.
+  // The ZL8668's side keys: F7/F8 comes at the press, the Up/Down arrow only once the key is let go (a one second hold gives
+  // Left/Right instead). Once that pairing has been seen, menus move at the press and the arrow that follows is skipped.
+  const SIDE = { F7: [38, -1], F8: [40, 1] };
+  const side = { pairs: false, code: '', up: 0, skip: 0 };
+  function sideKeyEvent(down, code) {
+    const s = SIDE[code];
+    if (!s || hasDmr) return;   // on the AnySecu W6 PRO, F7 means that a call ended
+    if (!down) { side.code = code; side.up = Date.now(); return; }
+    side.code = ''; side.skip = 0;
+    const list = side.pairs && modalOpen() ? kfList() : [];
+    if (!list.length || kfHold || list[kfCurrent(list)].tagName === 'SELECT') return;   // on a choice, a hold changes the value: wait
+    side.skip = s[0]; kfMove(s[1]);
+  }
+  // True when the arrow was already acted on at the press.
+  function sideArrow(key) {
+    if (SIDE[side.code] && SIDE[side.code][0] === key && Date.now() - side.up < 400) side.pairs = true;
+    side.code = '';
+    if (!side.skip) return false;
+    const dir = side.skip === 40 ? 1 : -1, same = key === side.skip;
+    side.skip = 0;
+    if (same) return true;
+    if (key === 38 + dir) { if (modalOpen()) kfMove(dir); return true; }   // held: one more step, and never a changed value
+    return false;
+  }
   function buttonEvent(down, code, label) {
     if (!code) return false;
     if (bt.learning) {
@@ -853,7 +941,7 @@
     }
     const a = keyAction(code);
     if (!a && KNOB[code]) { if (down) knob(KNOB[code]); return true; }
-    if (!a) return false;
+    if (!a) { sideKeyEvent(down, code); return false; }
     if (down) press(a); else release(a);
     return true;
   }
@@ -957,7 +1045,9 @@
     const a = document.activeElement;
     if (a && a !== document.body && a.closest && a.closest('.modal')) { a.blur(); kfEditing = false; kfShow(a); return; }
     const open = (document.querySelector('.modal.open') || {}).id;
-    if (open === 'credModal') $('cfCancel').click();
+    if (open === 'ctModal') closeContacts();
+    else if (open === 'ctAsk') closeAsk();
+    else if (open === 'credModal') $('cfCancel').click();
     else if (open === 'chEdModal') closeChanEdit();
     else if (open === 'rfEdModal') closeRfEdit(rfEdit);
     else if (open === 'rfModal') closeRfChannels();
@@ -1001,6 +1091,7 @@
       return;
     }
     if (buttonEvent(true, domCode(e), 'Key ' + domCode(e))) { e.preventDefault(); e.stopImmediatePropagation(); return; }
+    if (sideArrow(e.keyCode)) return;
     if (modalOpen()) {
       if (ROW[e.keyCode]) kfMove(ROW[e.keyCode]);
       else if (NAV[e.keyCode]) kfSide(NAV[e.keyCode]);
@@ -1067,7 +1158,7 @@
     const key = [fp.size, w, h, u].join();
     if (key === fpBox) return;
     fpBox = key;
-    const top = full ? 3 * u : Math.round(h * SPLIT) + u, left = fp.size === 's' ? conn.offsetLeft : 3 * u;
+    const top = full ? 3 * u : Math.min(Math.round(h * SPLIT) + u, h - 31 * u), left = fp.size === 's' ? conn.offsetLeft : 3 * u;
     const kw = fp.size === 's' ? conn.offsetWidth : w - 6 * u, kh = h - top - u;
     el.style.left = left + 'px'; el.style.top = top + 'px'; el.style.width = kw + 'px'; el.style.height = kh + 'px';
     shapeKey(el, kw, kh, u, fp.size !== 's');
@@ -1103,7 +1194,7 @@
   }
 
   // ---------- settings ----------
-  const VIEWS = { menu: 'Settings', acct: 'Accounts', nodes: 'Nodes & DTMF', bt: 'Buttons & Bluetooth', fptt: 'Floating PTT', rf: 'RF Settings', rfpwr: 'Power settings', rfrep: 'Repeat mode', rfdmr: 'DMR contacts', gps: 'GPS tracking', aprs: 'APRS', beacon: 'Beaconing', gpsrv: 'Private server' };
+  const VIEWS = { menu: 'Settings', acct: 'Accounts', nodes: 'Nodes & DTMF', bt: 'Buttons & Bluetooth', fptt: 'Floating PTT', rf: 'RF Settings', rfpwr: 'Power settings', rfrep: 'Repeat mode', rfdmr: 'DMR contacts', gps: 'GPS tracking', aprs: 'APRS', beacon: 'Beaconing', gpsrv: 'Private server', msgs: 'APRS messages', msg: 'Message' };
   let viewNow = 'menu';
   function showView(v) {
     viewNow = v;
@@ -1119,9 +1210,12 @@
     if (v === 'rfrep') paintRep();
     if (v === 'rfpwr') { $('rfPower').value = U.power; $('rfLimit').value = String(U.limit); $('rfSave').checked = U.save; }
     if (['gps', 'aprs', 'beacon', 'gpsrv'].indexOf(v) >= 0) { paintTrackConfig(); if (N.askTrack) N.askTrack(); }
+    if (v === 'msgs' || v === 'msg') paintMail();
     if (v === 'fptt') { $('fpOn').checked = fp.on; $('fpSize').value = fp.size; }
     if (v === 'menu') {
+      paintMailCount();
       $('verNote').textContent = 'OmniLink HT ' + N.getVersion();
+      if (N.getPttTap) $('pttTap').checked = N.getPttTap();
       if (N.getMicGain) $('micGain').value = String(N.getMicGain());
       if (N.getMicSource) $('micSrc').value = N.getMicSource();
     }
@@ -1170,24 +1264,148 @@
     $('gpState').textContent = lines.join('\n');
     paintAprsIcon();
   }
+  // ---------- APRS messages ----------
+  // The list comes from the radio's settings; the PC setup app edits it.
+  function fillQuick() {
+    const el = $('msQuick'), want = [''].concat((trackConf() || {}).quick || []), was = el.value;
+    if (Array.from(el.options).map((o) => o.value).join('\n') !== want.join('\n')) {
+      el.innerHTML = ''; want.forEach((q) => el.appendChild(new Option(q || 'Choose', q))); el.value = want.indexOf(was) >= 0 ? was : '';
+    }
+    $('msQuickBox').hidden = want.length < 2;
+  }
+  // A phone is kept as SMS@ and its digits, the same as in AprsChat.address.
+  function toAddr(v) {
+    const s = v.trim().toUpperCase(), m = CALL_TO.test(s) ? null : /^(?:SMS ?@? ?)?\+?([0-9(][0-9 ().-]*)$/.exec(s);
+    if (!m) return s;
+    const d = m[1].replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+    return /^([2-9]\d{9}|\d{11,12})$/.test(d) ? 'SMS@' + d : s;
+  }
+  const isPhone = (call) => /^SMS@\d{10,12}$/.test(call);
+  const CALL_TO = /^(?=.{3,9}$)[A-Z0-9]+(-[A-Z0-9]{1,2})?$/;
+  const MARK = { wait: 'waiting', sent: 'sent', ok: 'received', no: 'refused', fail: 'no answer' };
+  const mail = () => (N.mail && N.mail()) || null;
+  let msSure = false, msSending = null, msTyping = false;
+  function paintMsgBar() {
+    const el = $('msgBtn'), m = mail(), n = m ? m.unread : 0;
+    $('msgRow').hidden = !m;
+    el.className = (n ? 'new' : '') + (ringItem() === '+msg' ? ' sel' : '');
+    el.querySelector('span').textContent = n ? 'New message' + (n > 1 ? ' (' + n + ')' : '') : 'Message';
+  }
+  // ---------- APRS contacts ----------
+  const contacts = () => (trackConf() || {}).contacts || [];
+  const contact = (call) => contacts().find((c) => c.call === call);
+  const shown = (call) => isPhone(call) ? call.slice(4).replace(/^(\d{3})(\d{3})(\d{4})$/, '$1-$2-$3') : call;
+  const whoIs = (call) => (contact(call) || {}).name || shown(call);
+  const fullName = (call) => { const n = whoIs(call); return n === shown(call) ? n : n + ' (' + shown(call) + ')'; };
+  const saveContacts = (list) => setTrack({ contacts: list });
+  let ctCall = '', ctFrom = '';
+  // The dialogs take turns, so the settings page steps aside and comes back as it was.
+  function backToMsg() { $('setModal').classList.add('open'); paintMail(); kfReset(); kfShow($('msPick')); }
+  function openContacts(focus) {
+    const box = $('ctList'); box.innerHTML = '';
+    const add = (cls, title, right, go) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = cls;
+      [['t', title], ['id', right]].forEach((x) => { const s = document.createElement('span'); s.className = x[0]; s.textContent = x[1]; b.appendChild(s); });
+      b.onclick = go; box.appendChild(b); return b;
+    };
+    add('chrow', '+ New', '', () => { closeContacts(); pickTo(''); kfReset(); kfShow($('msTo')); editField($('msTo')); });
+    contacts().forEach((c) => {
+      let held = false;
+      const hold = () => askDelete(c.call, 'list');
+      const b = add('chrow' + (c.call === $('msTo').value ? ' on' : ''), whoIs(c.call), c.name ? shown(c.call) : '', () => { if (held) { held = false; return; } closeContacts(); pickTo(c.call); });
+      b._hold = hold;
+      bindLongPress(b, () => { held = true; vibrate(25); hold(); });
+    });
+    $('setModal').classList.remove('open'); $('ctModal').classList.add('open');
+    kfReset();
+    const at = contacts().findIndex((c) => c.call === (focus || $('msTo').value));
+    if (at >= 0) kfShow(box.children[at + 1]);
+  }
+  function closeContacts() { $('ctModal').classList.remove('open'); backToMsg(); }
+  function pickTo(call) { $('msTo').value = call; msTyping = !call; paintMail(); }
+  function askDelete(call, from) {
+    ctCall = call; ctFrom = from; $('ctQ').textContent = 'Delete ' + fullName(call) + '? Messages stay.';
+    $('ctModal').classList.remove('open'); $('setModal').classList.remove('open'); $('ctAsk').classList.add('open');
+    kfReset(); kfShow($('ctNo'));   // safe default
+  }
+  function closeAsk() { $('ctAsk').classList.remove('open'); if (ctFrom === 'list') openContacts(ctCall); else backToMsg(); }
+  function paintMailCount() { const n = mail() ? mail().unread : 0; $('msMenu').textContent = 'APRS messages' + (n ? ' (' + n + ')' : ''); }
+  function mailRow(title, right, text, cls, go) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'chrow ' + cls;
+    [['span', 't', title], ['span', 'id', right], ['p', '', text]].forEach((x) => { const e = document.createElement(x[0]); e.className = x[1]; e.textContent = x[2]; b.appendChild(e); });
+    b.onclick = go;
+    return b;
+  }
+  function openMsg(call) { $('msTo').value = call; $('msText').value = ''; $('msQuick').value = ''; msTyping = !call; showView('msg'); }
+  function paintMail() {
+    const m = mail();
+    if (!m || !/\b(open|warm)\b/.test($('setModal').className)) return;
+    if (viewNow === 'msgs') {
+      $('msOn').checked = !!(trackConf() || {}).msgs;
+      $('msState').textContent = !m.on ? 'Off' : m.up ? 'Connected as ' + m.call : m.problem || 'Connecting';
+      const box = $('msList'), seen = {}; box.innerHTML = '';
+      m.list.slice().reverse().forEach((x) => {
+        if (seen[x.call]) return;
+        seen[x.call] = true;
+        const n = m.list.filter((y) => y.call === x.call && y.state === 'new').length;
+        box.appendChild(mailRow(whoIs(x.call) + (n ? ' (' + n + ')' : ''), since(x.at).replace(' ago', ''), (x.out ? 'You: ' : '') + x.text, n ? 'new' : '', () => openMsg(x.call)));
+      });
+      if (!m.list.length) empty(box, 'No messages yet.');
+    }
+    if (viewNow === 'msg') {
+      // Cleared only once the message is in the list, so a refused one can be corrected.
+      if (msSending && m.list.some((x) => x.out && x.n > msSending.had && x.call === msSending.to)) { msSending = null; $('msText').value = ''; $('msQuick').value = ''; }
+      $('msPick').textContent = msTyping ? 'New' : isPhone($('msTo').value) ? whoIs($('msTo').value) : fullName($('msTo').value);
+      $('msToBox').hidden = !msTyping;
+      $('msSaveRow').hidden = !CALL_TO.test($('msTo').value) && !isPhone($('msTo').value);
+      $('msPhone').hidden = !isPhone($('msTo').value);
+      $('msText').maxLength = isPhone($('msTo').value) ? 69 - $('msTo').value.length : 67; $('msText').placeholder = 'Up to ' + $('msText').maxLength + ' letters'; $('msSave').checked = !!contact($('msTo').value);
+      const call = $('msTo').value, box = $('msThread'), mine = m.list.filter((x) => x.call === call).reverse(); box.innerHTML = '';
+      mine.forEach((x) => {
+        const bad = x.state === 'fail' || x.state === 'no';
+        box.appendChild(mailRow(x.out ? 'You' : whoIs(x.call), (x.out ? MARK[x.state] + ', ' : '') + since(x.at), x.text + (bad ? ' (press to send again)' : ''), (x.out ? 'mine' : '') + (bad ? ' bad' : ''), () => { if (bad) N.askMail({ do: 'again', n: x.n }); }));
+      });
+      msSure = false; $('msDel').textContent = 'Delete messages'; $('msDel').hidden = !mine.length;
+      if (mine.some((x) => x.state === 'new')) N.askMail({ do: 'read', call: call });
+    }
+  }
   let iconSent = null;
   function paintAprsIcon() {
     const el = $('aprsIcon'), c = trackConf();
     el.hidden = !c;
     if (!c) return;
+    const news = mail() ? mail().unread : 0;
     const to = lastDest(c), aprs = to !== 'private', mine = to !== 'direct';
     const sent = Math.max(aprs ? track.aprsSent || 0 : 0, mine ? track.sent || 0 : 0);
     const state = !c.on ? 'off' : !c.gps || (aprs && track.aprsProblem) || (mine && track.problem) ? 'bad' : Date.now() - sent < 45 * 60000 ? 'ok' : 'wait';
     el.classList.remove('off', 'bad', 'ok', 'wait');
     el.classList.add(state);
-    el.querySelector('b').textContent = c.on && !aprs ? 'GPS' : 'APRS';
+    el.classList.toggle('mail', news > 0);
+    el.querySelector('b').textContent = news ? 'MSG ' + news : c.on && !aprs ? 'GPS' : 'APRS';
     el.setAttribute('aria-label', 'Location sending: ' + { off: 'off', bad: 'problem', ok: 'sent', wait: 'waiting for GPS' }[state]);
     if (iconSent !== null && sent > iconSent && state === 'ok') { el.classList.add('now'); setTimeout(() => el.classList.remove('now'), 900); }
     iconSent = sent;
   }
   setInterval(() => { if ($('view-gps').classList.contains('on')) paintTrack(); }, 5000);
 
-  function openSettings(v) { pttUp(); showView(v || 'menu'); $('setModal').classList.add('open'); kfReset(); }
+  // With so little memory Android puts unused parts of the app away, and the first press after a rest took over a second. When the
+  // screen comes on, and now and then while it is on, the menus are drawn once, too faint to see, so they are back before a press.
+  // Never 'msg': showing a conversation marks it as read.
+  const WARM = ['msgs', 'nodes', 'menu'];
+  let warming = 0;
+  function warmUp() {
+    if (warming || modalOpen() || onAir() || bt.learning) return;
+    const turn = warming = Date.now(), views = WARM.slice();
+    const step = () => {
+      if (turn !== warming) return;
+      if (modalOpen() || onAir() || !views.length) { coolDown(); return; }
+      $('setModal').classList.add('warm'); showView(views.shift());
+      requestAnimationFrame(() => requestAnimationFrame(step));
+    };
+    step();
+  }
+  function coolDown() { warming = 0; $('setModal').classList.remove('warm'); }
+  function openSettings(v) { coolDown(); pttUp(); if ($('toast').classList.contains('mail')) $('toast').classList.remove('show'); showView(v || 'menu'); $('setModal').classList.add('open'); paintMail(); kfReset(); }
   function closeSettings() { bt.learning = null; syncPtt(); $('setModal').classList.remove('open'); }
   // Native keys the radio directly for the assigned PTT button(s); paused while learning a new button.
   function syncPtt() {
@@ -1329,6 +1547,7 @@
   };
   Array.prototype.forEach.call(document.querySelectorAll('#setForm [data-view]'), (el) => { el.onclick = () => showView(el.dataset.view); });
   $('advBtn').onclick = () => { closeSettings(); N.openAdvanced(); };
+  $('pttTap').onchange = () => { if (N.setPttTap) N.setPttTap($('pttTap').checked); };
   $('micGain').onchange = () => {
     const db = Number($('micGain').value) || 0;
     if (N.setMicGain) N.setMicGain(db);
@@ -1339,8 +1558,37 @@
     toast('Mic source: ' + $('micSrc').options[$('micSrc').selectedIndex].text);
   };
   $('btAdv').onclick = () => { closeSettings(); N.openAdvanced(); };
-  $('setBack').onclick = () => showView({ rfdmr: 'rf', rfpwr: 'rf', rfrep: 'rf', aprs: 'gps', beacon: 'gps', gpsrv: 'gps' }[viewNow] || 'menu');
+  $('setBack').onclick = () => showView({ rfdmr: 'rf', rfpwr: 'rf', rfrep: 'rf', aprs: 'gps', beacon: 'gps', gpsrv: 'gps', msg: 'msgs' }[viewNow] || 'menu');
   $('gpsMenu').hidden = !trackConf();
+  $('msMenu').hidden = !mail();
+  fillQuick();
+  $('msOn').onchange = () => setTrack({ msgs: $('msOn').checked });
+  $('msNew').onclick = () => openMsg('');
+  $('msTo').onchange = () => { $('msTo').value = toAddr($('msTo').value); paintMail(); };
+  $('msPick').onclick = () => openContacts();
+  $('ctBack').onclick = closeContacts;
+  $('ctModal').addEventListener('click', (e) => { if (e.target === $('ctModal')) closeContacts(); });
+  $('ctForm').addEventListener('submit', (e) => e.preventDefault()); $('ctAskForm').addEventListener('submit', (e) => e.preventDefault());
+  $('ctNo').onclick = closeAsk;
+  $('ctYes').onclick = () => { saveContacts(contacts().filter((c) => c.call !== ctCall)); closeAsk(); };
+  $('msSave').onchange = () => {
+    const call = $('msTo').value;
+    if ($('msSave').checked) { saveContacts(contacts().concat([{ call: call, name: '' }])); toast('Saved ' + call); }
+    else { $('msSave').checked = true; askDelete(call, 'msg'); }
+  };
+  shapeKey($('msgBtn'), 234, 31, 1, true);
+  $('msgBtn').onclick = () => { selItem('+msg'); paint(); openSettings('msgs'); };
+  $('msQuick').onchange = () => { if ($('msQuick').value) $('msText').value = $('msQuick').value; };
+  $('msSend').onclick = () => {
+    const to = toAddr($('msTo').value), text = $('msText').value.trim(), had = mail().list.length ? mail().list[mail().list.length - 1].n : 0;
+    msSending = { to: to, had: had };
+    N.askMail({ do: 'send', call: to, text: text });
+  };
+  $('msDel').onclick = () => {
+    if (!msSure) { msSure = true; $('msDel').textContent = 'Press again to delete'; return; }
+    N.askMail({ do: 'delete', call: $('msTo').value }); showView('msgs');
+  };
+  $('aprsIcon').onclick = () => { if (mail() && mail().unread) openSettings('msgs'); };
   const setTrack = (c) => { if (N.setTrack) N.setTrack(c); };
   $('gpMain').onchange = () => { if (N.setGps) N.setGps($('gpMain').checked); };
   $('gpOn').onchange = () => {
@@ -1378,6 +1626,8 @@
   $('rpChan').onchange = () => changeRep('chan', $('rpChan'), true);
   $('rpAcct').onchange = () => changeRep('acct', $('rpAcct'), true);
   $('rpNode').onchange = () => changeRep('node', $('rpNode'), false);
+  // Takes effect at once, also in the middle of a relay.
+  $('rpGain').onchange = () => { U.rep.gain = Number($('rpGain').value); saveU(); if (U.mode) sendUhfConfig(); };
   $('rpMon').onchange = () => { U.rep.mon = $('rpMon').checked; saveU(); if (U.mode) sendUhf(); };
   $('rfZone').onchange = () => { rfZoneIdx = Number($('rfZone').value); paintRfChannels(); };
   $('rfZoneName').onchange = () => { zoneList[rfZoneIdx].name = $('rfZoneName').value.trim().slice(0, 12) || 'Zone ' + (rfZoneIdx + 1); saveZones(); paintRfChannels(); };
@@ -1507,7 +1757,7 @@
   syncPtt();
   paint(); sizeScope();
   paintAprsIcon(); if (N.askTrack) N.askTrack();
-  setInterval(paintAprsIcon, 60000);
+  setInterval(() => { paintAprsIcon(); paintMail(); }, 60000);
   // The name must be measured in the display font, which can finish loading after document.fonts.ready first resolves.
   const refit = () => { fitName(); sizeScope(); };
   if (document.fonts) { document.fonts.addEventListener('loadingdone', refit); document.fonts.load('italic 900 20px OmniLinkDisplay').then(refit, refit); }

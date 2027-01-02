@@ -42,6 +42,11 @@ class AppConfig(context: Context) {
         get() = prefs.getString(KEY_MIC_SOURCE, "mic") ?: "mic"
         set(v) = prefs.edit().putString(KEY_MIC_SOURCE, v).apply()
 
+    /** One press talks, the next stops: for buttons that can't report being held. */
+    var pttTap: Boolean
+        get() = prefs.getBoolean("ptt_tap", false)
+        set(v) = prefs.edit().putBoolean("ptt_tap", v).apply()
+
     /** Button codes assigned to PTT in the page; F1 is the ZL8668 side PTT key. */
     var pttCodes: Set<String>
         get() = (prefs.getString(KEY_PTT_CODES, "F1") ?: "F1").split('\n').filter { it.isNotBlank() }.toSet()

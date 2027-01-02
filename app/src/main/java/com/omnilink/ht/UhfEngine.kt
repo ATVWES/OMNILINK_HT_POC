@@ -9,6 +9,9 @@ interface UhfRadio {
     val active: Boolean
     /** Whether the module also does DMR digital channels. */
     val dmr: Boolean get() = false
+    /** Repeat Mode: the recording input that carries what UHF hears, and the boost in dB it needs on this radio. */
+    val relaySource: String get() = "mic"
+    val relayBoostDb: Int get() = 0
     fun available(): Boolean
     fun init(context: Context)
     fun start()

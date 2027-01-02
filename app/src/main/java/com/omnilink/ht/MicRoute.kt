@@ -96,6 +96,7 @@ object SpeakerAmp {
             val wav = ctx.assets.open("ptt_chirp.wav").use { it.readBytes() }
             ShortArray((wav.size - WAV_HEADER) / 2).also {
                 ByteBuffer.wrap(wav, WAV_HEADER, it.size * 2).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(it)
+                for (i in it.indices) it[i] = (it[i] * CHIRP_VOLUME).toInt().toShort()
             }
         }.onFailure { Log.w(TAG, "PTT sound not loaded: ${it.message}") }.getOrNull()
     }
@@ -162,5 +163,7 @@ object SpeakerAmp {
 
     private const val BEEP_MS = 120
     private const val CHIRP_RATE = 48000
+    /** 5 dB down, which sounds about 30% quieter than the file. */
+    private const val CHIRP_VOLUME = 0.56f
     private const val WAV_HEADER = 44
 }

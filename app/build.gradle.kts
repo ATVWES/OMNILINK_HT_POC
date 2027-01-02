@@ -11,10 +11,11 @@ android {
         applicationId = "com.omnilink.ht"
         minSdk = 22
         targetSdk = 33
-        versionCode = 27
-        versionName = "1.7.3-gecko"
+        versionCode = 49
+        versionName = "1.7.25-gecko"
         // The radio is 32-bit ARM; GeckoView ships per-ABI native libs of ~50 MB each.
-        ndk { abiFilters += "armeabi-v7a" }
+        // Phones need the 64-bit build: gradlew assembleDebug -Pabi=arm64-v8a
+        ndk { abiFilters += (project.findProperty("abi") as String? ?: "armeabi-v7a") }
     }
 
     buildTypes {

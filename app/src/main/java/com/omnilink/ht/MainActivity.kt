@@ -1,6 +1,7 @@
 package com.omnilink.ht
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -10,16 +11,15 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.Vibrator
+import android.os.SystemClock
 import android.provider.Settings
-import android.text.InputFilter
 import android.text.InputType
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewTreeObserver
-import android.view.WindowManager
-import android.view.inputmethod.EditorInfo
-import android.widget.EditText
 import android.widget.ImageView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -37,9 +37,13 @@ import org.mozilla.geckoview.GeckoSession.PromptDelegate
 import org.mozilla.geckoview.GeckoSession.PromptDelegate.PromptResponse
 import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.WebExtension
+import java.io.File
 
-class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listener, Tracker.Listener {
+class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listener, Tracker.Listener, AprsMail.Listener {
     private lateinit var config: AppConfig
+    private lateinit var pc: PcLink
+    private var pcAprs: JSONObject? = null
+    private var pcNative: JSONObject? = null
     private lateinit var bridge: HardwareButtonBridge
     private lateinit var audio: AudioManager
     private lateinit var configDialog: ConfigDialog
@@ -50,6 +54,7 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
     private var pttCodes: Set<String> = emptySet()
     private var pttLearning = false
     private var uhfWanted = false
+    private lateinit var textBox: TextBox
 
     private val permissionLauncher = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         if (result[Manifest.permission.RECORD_AUDIO] == false) toast("Microphone permission denied - PTT transmit will not work")
@@ -59,15 +64,19 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         config = AppConfig(this)
+        pc = PcLink(this)
         audio = getSystemService(AUDIO_SERVICE) as AudioManager
         RadioEngine.init(this)
         UhfEngine.init(this)
         Tracker.init(this)
+        AprsMail.init(this)
         RadioEngine.setMicGainDb(config.micGainDb)
         RadioEngine.micSource = config.micSource
         pttCodes = config.pttCodes
         setContentView(R.layout.activity_main)
         geckoView = findViewById(R.id.geckoView)
+        textBox = TextBox(this, { id, value -> post(msg("editResult").put("id", id).put("value", value)) }, { geckoView.requestFocus() })
+        (geckoView.parent as ViewGroup).addView(textBox, 1, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))   // over the page, under the splash
 
         bridge = HardwareButtonBridge(this, config) { state, code, key ->
             // PTT is handled natively: a round trip through the page adds ~1 s on this CPU.
@@ -75,12 +84,14 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
             else post(msg("button").put("state", state).put("code", code).put("key", key))
         }
         bridge.start()
+        ScreenWake.start(this)
         configDialog = ConfigDialog(this, config, bridge, onApply = ::applyConfig, onExit = ::exitApp)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 // The page closes an open dialog first; otherwise it answers backResult=false and we go to background.
-                if (port == null) moveTaskToBack(true) else post(msg("back"))
+                if (textBox.isOpen) textBox.close()
+                else if (port == null) moveTaskToBack(true) else post(msg("back"))
             }
         })
 
@@ -90,8 +101,10 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
         RadioEngine.listener = this
         UhfEngine.listener = this
         Tracker.listener = this
+        AprsMail.listener = this
         seedTracker()
         Tracker.start()
+        AprsMail.apply()
         showSplash()
     }
 
@@ -104,6 +117,7 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
         }.getOrNull()
         if (bitmap == null) {
             image.visibility = View.GONE
+            textBox.warmedUp()
             startUi()
             return
         }
@@ -120,6 +134,7 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
                         if (!isFinishing && !isDestroyed) {
                             image.visibility = View.GONE
                             image.setImageDrawable(null)
+                            textBox.warmedUp()
                             startUi()
                         }
                     }, 3500L)
@@ -129,12 +144,32 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        // The press that woke the screen does nothing else, except PTT.
+        if (ScreenWake.wokeWith(event) && HardwareButtonBridge.signalFor(event.keyCode).code !in pttCodes) return true
+        if (textBox.isOpen) return textBox.key(event) || super.dispatchKeyEvent(event)
         if (event.keyCode == KeyEvent.KEYCODE_MENU) {
             if (event.action == KeyEvent.ACTION_UP) post(msg("openSettings"))
             return true
         }
         if (bridge.onKeyEvent(event)) return true
         return super.dispatchKeyEvent(event)
+    }
+
+    // The PC setup app opens OmniLink after leaving a request.
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); takePc() }
+
+    override fun onResume() { super.onResume(); takePc() }
+
+    private fun takePc() {
+        if (port == null) return   // taken once the page is up
+        val m = pc.take() ?: return
+        val id = m.optString("id")
+        if (talking && m.optString("do") != "read") { pc.reply(id, "The radio is transmitting. Try again when it is done", null); return }
+        pcAprs = m.optJSONObject("aprs")   // saved once the page has accepted the rest
+        m.remove("aprs")
+        pcNative = m.optJSONObject("native")
+        m.remove("native")
+        post(msg("pc").put("m", m))
     }
 
     override fun onPause() {
@@ -146,9 +181,20 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
     override fun onStart() {
         super.onStart()
         if (uhfWanted) UhfEngine.start()
+        wake.run()
+    }
+
+    /** With the screen on, keeps the page's menus in memory so that the first press after a rest is quick. */
+    private val wake = object : Runnable {
+        override fun run() {
+            geckoView.removeCallbacks(this)
+            if (!textBox.isOpen) post(msg("wake"))
+            geckoView.postDelayed(this, WAKE_MS)
+        }
     }
 
     override fun onStop() {
+        geckoView.removeCallbacks(wake)
         bridge.releaseAll("stop")
         ptt(false)
         // Another app or the home screen is in front: give the UHF module back. With only the screen off, keep listening.
@@ -159,11 +205,14 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
     override fun onDestroy() {
         bridge.releaseAll("destroy")
         bridge.stop()
+        ScreenWake.stop(this)
         configDialog.dismiss()
         if (RadioEngine.listener === this) RadioEngine.listener = null
         if (UhfEngine.listener === this) UhfEngine.listener = null
         if (Tracker.listener === this) Tracker.listener = null
         Tracker.stop()
+        if (AprsMail.listener === this) AprsMail.listener = null
+        AprsMail.stop()
         UhfEngine.stop()
         RadioEngine.disconnect()
         stopService(Intent(this, RadioKeepAliveService::class.java))
@@ -235,6 +284,7 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
             port = p
             p.setDelegate(portDelegate)
             p.postMessage(initMessage())
+            takePc()
         }
     }
 
@@ -245,7 +295,7 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
             "ptt" -> ptt(m.optBoolean("on"))?.let(::pageError)
             "uhfOn" -> { uhfWanted = m.optBoolean("on"); if (uhfWanted) UhfEngine.start() else UhfEngine.stop() }
             "uhfChannel" -> m.optJSONObject("ch").let { if (it == null) UhfEngine.clearChannel() else UhfEngine.channel(it)?.let(::pageError) }
-            "uhfConfig" -> UhfEngine.config(m)
+            "uhfConfig" -> { RadioEngine.relayGainDb = m.optInt("gain", RelayVolume.USUAL_DB); UhfEngine.config(m) }
             "uhfRelay" -> UhfEngine.relay(m.optBoolean("on"))
             "uhfSeedDone" -> getSharedPreferences(SEED_PREFS, MODE_PRIVATE).edit().remove("uhfZones").remove("dmrContacts").apply()
             "gpsPower" -> {
@@ -261,6 +311,7 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
             }
             "beacon" -> (Tracker.beacon(false) ?: "Sending your position").let(::pageError)
             "trackState" -> Tracker.publishNow()
+            "mail" -> AprsMail.ask(m)?.let(::pageError)
             "dtmf" -> RadioEngine.dtmf(m.optString("digits"))?.let(::pageError)
             "askKeyed" -> RadioEngine.askKeyed(m.optString("node"))
             "btAudio" -> {
@@ -270,6 +321,7 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
             "advanced" -> configDialog.show()
             "releaseAll" -> bridge.releaseAll("js")
             "backResult" -> if (!m.optBoolean("handled")) moveTaskToBack(true)
+            "pttTap" -> { ptt(false); config.pttTap = m.optBoolean("on") }
             "micGain" -> {
                 config.micGainDb = m.optInt("db")
                 RadioEngine.setMicGainDb(config.micGainDb)
@@ -291,55 +343,53 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
                     config.pttCodes = codes
                 }
             }
+            "pcDone" -> {
+                val bad = m.optString("error").ifEmpty { pcAprs?.let(pc::setAprs).orEmpty() }.ifEmpty { pcNative?.let(pc::paste).orEmpty() }
+                val track = pcAprs != null
+                pcAprs = null
+                pcNative = null
+                pc.reply(m.optString("id"), bad, if (bad.isEmpty()) m.optJSONObject("data") else null)
+                if (m.optBoolean("reload")) port = null   // the page starts over with the new settings
+                else if (track) post(msg("trackConfig").put("c", Tracker.configJson()))   // it stays open: give it the new contacts and quick messages
+            }
             "mergeDone" -> getSharedPreferences(SEED_PREFS, MODE_PRIVATE).edit().remove("accounts").apply()
         }
     }
 
     private fun editField(f: JSONObject) {
-        val id = f.optString("id")
-        val input = EditText(this).apply {
-            setText(f.optString("value"))
-            hint = f.optString("hint")
-            setSingleLine()
-            inputType = when {
-                f.optBoolean("password") -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-                f.optBoolean("decimal") -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
-                f.optBoolean("numeric") -> InputType.TYPE_CLASS_NUMBER
-                else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            }
-            f.optInt("max").takeIf { it > 0 }?.let { filters = arrayOf(InputFilter.LengthFilter(it)) }
-            imeOptions = EditorInfo.IME_ACTION_DONE
-            setSelection(text.length)
+        val type = when {
+            f.optBoolean("password") -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            f.optBoolean("decimal") -> InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            f.optBoolean("numeric") -> InputType.TYPE_CLASS_NUMBER
+            else -> InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
-        val dlg = AlertDialog.Builder(this)
-            .setTitle(f.optString("label").ifBlank { "Enter text" })
-            .setView(input)
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                post(msg("editResult").put("id", id).put("value", input.text.toString()))
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .create()
-        input.setOnEditorActionListener { _, action, _ ->
-            if (action != EditorInfo.IME_ACTION_DONE) return@setOnEditorActionListener false
-            post(msg("editResult").put("id", id).put("value", input.text.toString()))
-            dlg.dismiss()
-            true
-        }
-        dlg.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
-        dlg.show()
-        input.requestFocus()
+        bridge.releaseAll("typing")
+        textBox.open(f.optString("id"), f.optString("label").ifBlank { "Enter text" }, f.optString("value"), f.optString("hint"), type, f.optInt("max"))
     }
 
     private fun pageError(text: String) = post(msg("error").put("msg", text))
 
     private fun hardwarePtt(down: Boolean) {
-        if (down) ptt(true)?.let(::pageError) else ptt(false)
+        if (!config.pttTap) { if (down) ptt(true)?.let(::pageError) else ptt(false); return }
+        if (!down) return
+        // Some buttons repeat while held: only a press after a short gap counts.
+        val now = SystemClock.elapsedRealtime()
+        val repeat = now - lastTap < TAP_GAP_MS
+        lastTap = now
+        if (repeat) return
+        if (talking) { ptt(false); return }
+        ptt(true)?.let(::pageError)
+        if (talking) geckoView.postDelayed(tapLimit, TAP_LIMIT_MS)
     }
+
+    private var lastTap = 0L
+    private val tapLimit = Runnable { if (talking) { ptt(false); pageError("PTT stopped after 2 minutes") } }
 
     /** One PTT for the mode on screen. A release always reaches both sides. */
     private var talking = false
     private fun ptt(on: Boolean): String? {
         if (on) return (if (uhfWanted) UhfEngine.ptt(true) else RadioEngine.ptt(true)).also { talking = it == null }
+        geckoView.removeCallbacks(tapLimit)
         UhfEngine.ptt(false)
         if (talking) Tracker.beacon(true)
         talking = false
@@ -355,9 +405,10 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
         .put("bt", config.bluetoothAudio)
         .put("version", BuildConfig.VERSION_NAME)
         .put("micGain", config.micGainDb)
+        .put("pttTap", config.pttTap)
         .put("micSource", config.micSource)
         .put("uhf", UhfEngine.available()).put("dmr", UhfEngine.dmr)
-        .put("track", Tracker.configJson())
+        .put("track", Tracker.configJson()).put("mail", AprsMail.state())
         .also { m -> seedList("uhfZones")?.let { m.put("uhfZones", it) }; seedList("dmrContacts")?.let { m.put("dmrContacts", it) } }
         .also { m -> seedAccount()?.let { m.put("seed", it) } }
         .also { m -> mergeAccounts()?.let { m.put("merge", it) } }
@@ -415,6 +466,18 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
     override fun onRadioError(text: String) = pageError(text)
 
     override fun onTracker(state: JSONObject) = post(msg("track").put("s", state))
+
+    override fun onMail(state: JSONObject) = post(msg("mail").put("s", state))
+
+    /** Lights the screen, buzzes and beeps twice. No beep while talking or in UHF mode, where it could go out on the air. */
+    override fun onNewMail(call: String, text: String) {
+        post(msg("mailNew").put("call", call).put("text", text))
+        runOnUiThread {
+            ScreenWake.wake(this, "APRS message")
+            @Suppress("DEPRECATION") runCatching { (getSystemService(VIBRATOR_SERVICE) as Vibrator).vibrate(longArrayOf(0, 200, 150, 200), -1) }
+            if (!talking && !uhfWanted) Thread({ repeat(2) { if (!talking) SpeakerAmp.beep(AudioManager.STREAM_MUSIC) } }, "aprs-beep").start()
+        }
+    }
 
     override fun onUhfState(json: String) = post(msg("uhf").put("s", JSONObject(json)))
 
@@ -543,12 +606,28 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
     private fun toast(msg: String) = runOnUiThread { Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
 
     companion object {
+        private const val TAP_GAP_MS = 400L
+        private const val TAP_LIMIT_MS = 120_000L
+        private const val WAKE_MS = 60_000L
         private const val TAG = "OmniLinkHT"
         private const val EXT_URI = "resource://android/assets/olht/"
         private const val EXT_ID = "olht@omnilink.ht"
         private const val NATIVE_APP = "olht"
         private const val NATIVE_PREFS = "omnilink_native"
         private const val SEED_PREFS = "omnilink_seed"
+
+        /**
+         * On radios with little memory Gecko draws inside the app instead of in a helper process. With the screen off Android shuts
+         * that helper down to free memory (the app itself is kept by its foreground service), and the first press after waking then
+         * waited over 4 seconds for a new one. Empty means Gecko's own defaults.
+         */
+        private fun geckoConfig(context: Context): String = runCatching {
+            if (!(context.getSystemService(ACTIVITY_SERVICE) as ActivityManager).isLowRamDevice) return ""
+            val file = File(context.filesDir, "gecko.yaml")
+            val text = "prefs:\n  layers.gpu-process.enabled: false\n"
+            if (!file.exists() || file.readText() != text) file.writeText(text)
+            file.path
+        }.getOrDefault("")
 
         // Gecko allows exactly one runtime per process.
         private var geckoRuntime: GeckoRuntime? = null
@@ -558,6 +637,7 @@ class MainActivity : AppCompatActivity(), RadioEngine.Listener, UhfEngine.Listen
             GeckoRuntimeSettings.Builder()
                 .consoleOutput(BuildConfig.DEBUG)
                 .remoteDebuggingEnabled(BuildConfig.DEBUG)
+                .configFilePath(geckoConfig(context))
                 .build(),
         ).also { geckoRuntime = it }
     }

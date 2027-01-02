@@ -14,7 +14,7 @@ object Aprs {
     val CALL = Regex("^[A-Z]{1,2}[0-9][A-Z]{1,3}(-([1-9]|1[0-5]))?$")   // amateur calls only, never GMRS
     // Emergency and Priority are left out on purpose: they set off alarms at other stations.
     val STATUS = linkedMapOf("Off Duty" to "111", "En Route" to "110", "In Service" to "101", "Returning" to "100", "Committed" to "011", "Special" to "010")
-    private const val TOCALL = "APZOLH"   // APZ: the prefix set aside for experimental software
+    const val TOCALL = "APZOLH"   // APZ: the prefix set aside for experimental software
 
     /** One line for an APRS-IS server. `symbol` is table then code, such as "/>" for a car. */
     fun packet(call: String, p: Point, symbol: String, comment: String, micE: Boolean, status: String): String {

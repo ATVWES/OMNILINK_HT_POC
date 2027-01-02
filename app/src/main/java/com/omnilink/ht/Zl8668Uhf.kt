@@ -176,7 +176,7 @@ object Zl8668Uhf : UhfRadio {
         return null
     }
 
-    /** AllStar receive audio started or stopped (from RadioEngine). */
+    /** Someone on AllStar started or stopped talking (from RadioEngine, which goes by the sound). */
     override fun networkAudio(on: Boolean) {
         netActive = on
         if (relay && active) h.post(::followNetwork)

@@ -1,49 +1,41 @@
-# OmniLink HT
+# OmniLink HT for the AnySecu W6 PRO
 
-An experimental Android push-to-talk client for HamVoIP/AllStar IAX2 nodes, made for PoC handheld radios. It also drives the built-in UHF module of the KSUN ZL8668 and the UHF/DMR module of the AnySecu W6 PRO. The app brings its own browser engine (GeckoView) because these radios have no usable system WebView. **Small radios have little RAM and Android can stop the app under memory pressure.** Verify reliability on your radio before relying on it.
+An experimental Android push-to-talk client for HamVoIP/AllStar IAX2 nodes, which also drives this radio's own UHF/DMR module. This branch is the version tested on the AnySecu W6 PRO. For other radios, see the [main page](https://github.com/ATVWES/OMNILINK_HT_POC).
 
 ## Download and install
 
-**One download for every radio:** [OmniLinkHT_gecko_v1.7.3_nonRF_UHF_DMR_GPS-debug.apk](https://github.com/ATVWES/OMNILINK_HT_POC/releases/download/v1.7.3/OmniLinkHT_gecko_v1.7.3_nonRF_UHF_DMR_GPS-debug.apk) (82 MB), or pick it from the [v1.7.3 release page](https://github.com/ATVWES/OMNILINK_HT_POC/releases/tag/v1.7.3). The app checks the radio's hardware when it starts and hides UHF and DMR where the radio doesn't have them.
+Get `OmniLinkHT_1.7.25_AnySecu_W6PRO-debug.apk` (82 MB) from the [v1.7.25-anysecu release](https://github.com/ATVWES/OMNILINK_HT_POC/releases/tag/v1.7.25-anysecu).
 
-| Your radio | What you get |
-| --- | --- |
-| nonRF_noGPS: no supported UHF module, no GPS | AllStar. Leave GPS tracking off. |
-| nonRF_GPS: no supported UHF module, with GPS | AllStar, GPS tracking and APRS |
-| UHFonly_GPS: KSUN ZL8668 / BQ889 | AllStar, GPS and APRS, analog UHF, Repeat Mode |
-| DMR_GPS: AnySecu W6 PRO | AllStar, GPS and APRS, analog UHF, DMR, channel knob |
-
-Needs Android 5.1 or newer on a 32-bit ARM compatible radio.
-
-**Tested on:** 1.7.3 on an AnySecu W6 PRO (Android 10). On the ZL8668 the newest version tried is 1.4.0; its UHF driver has only been reorganised since, but 1.7.3 itself has not been run there. [1.2.15](https://github.com/ATVWES/OMNILINK_HT_POC/releases/tag/v1.2.15-zl8668) stays available for it. **KSUN ZL10:** use the older [v1.1.0 release](https://github.com/ATVWES/OMNILINK_HT_POC/releases/tag/v1.1.0), whose source is under the `v1.1.0` tag.
-
-1. Enable USB debugging in Android developer options and connect the radio with a data cable. Authorize the computer on the radio.
+1. Turn on USB debugging in Android's developer options, connect the radio with a data cable and allow the computer on the radio.
 2. Install Android SDK Platform Tools and check that `adb devices` lists the radio.
-3. Run `adb install -r OmniLinkHT_gecko_v1.7.3_nonRF_UHF_DMR_GPS-debug.apk` from the directory containing the APK. In-place upgrades require an APK signed with the same key; do not uninstall an existing copy if you need to preserve its accounts and settings.
-4. Open OmniLink HT and grant microphone permission. Do not flash firmware or remove vendor radio/telephony components.
+3. Run `adb install -r OmniLinkHT_1.7.25_AnySecu_W6PRO-debug.apk`. Installing over 1.7.3 from this page keeps your accounts and channels. If Android refuses because the signing key differs, uninstalling the old copy first erases its settings.
+4. Open OmniLink HT and allow the microphone.
 5. For the GPS switch, once per radio: `adb shell pm grant com.omnilink.ht android.permission.WRITE_SECURE_SETTINGS`. Without it, the switch opens Android's location page.
+6. Close the factory "Poc-DMR" app before using UHF mode. Both use the same module.
 
-This APK is debug-signed, not a production release. Builds made with a different signing key cannot update it in place. Test transmit, release and audio on your own radio before relying on it.
+No accounts, channels, contacts, DMR ID or passwords are included. This is a debug-signed build, not a production release.
 
-## What's new in 1.7.3 (since 1.2.15)
+## What's new since 1.7.3
 
-- **UHF mode:** the account button also steps to the radio's own UHF module: up to 6 zones of 32 channels. **Settings → RF Settings** has channels, power and Repeat Mode, which passes audio between a UHF channel and an AllStar channel. Repeat Mode has not been tested on the air and is not available on the AnySecu.
-- **DMR (AnySecu W6 PRO):** set a channel's Type to "DMR digital" and enter its color code, time slot and talkgroup. Enter your own DMR ID under RF Settings before transmitting. Encryption is not supported.
-- **DMR contacts:** save names by DMR ID, and the status line shows who is talking.
-- **Channel knob (AnySecu W6 PRO):** changes channels in AllStar and UHF mode.
-- **AllStar status line:** shows your own ID while you transmit, and a node's name when that node says it is keyed. People connected over IAX still show as RECEIVE.
-- **GPS tracking and APRS:** **Settings → GPS tracking** turns the radio's GPS on or off and sends its position to the APRS network (seen on aprs.fi), a private server, or both. SmartBeaconing, a fixed interval, and a position after every PTT release are supported. APRS needs an amateur call sign and your own passcode, and positions sent there are public.
-- **APRS icon** on the main screen: grey off, amber waiting for GPS, green sent, red a problem. UHF mode shows the call sign from the APRS page.
+- **Repeat Mode now works on the AnySecu.** It passes audio both ways between an AllStar channel and an analog or DMR channel. Turn it on under **Settings → RF Settings → Repeat mode**. It transmits on UHF only while someone is really talking on the network, and stops at your transmit time limit. The radio's own speaker stays silent while it repeats. The volume setting on that page changes how loud UHF is on the network.
+- **APRS messages.** Send and receive messages from the **Message** button on the main screen, with saved contacts, quick messages and replies. They go over WiFi or cell data, not UHF. Turn on **Receive messages** to get them.
+- **Texts to phones.** A message to a 10-digit number goes through the APRS SMS gateway. The phone's owner has to sign up at [aprs.wiki](https://aprs.wiki/sms/) first.
+- **Buttons wake the screen.** PTT, SOS, the channel knob and the volume keys turn the screen on. For the other buttons, turn on "OmniLink: any button wakes screen" in Android's accessibility settings; it is off until you do.
+- **Faster menus and typing box,** a quieter PTT chirp, and PWR-H or PWR-L on the UHF screen.
 
-On the AnySecu, close the factory "Poc-DMR" app before using UHF mode; both use the same module. Transmit only on frequencies you are licensed for. No channels, contacts or DMR ID are included.
+APRS needs an amateur call sign and your own passcode. **Anyone can read APRS messages and positions, including the phone number a text goes to.**
 
-## What's new in 1.2.15
+Transmit only on frequencies you are licensed for. Check that your license and the channel allow linking to a network before using Repeat Mode.
 
-- Restyled main screen for the 128x160 display.
-- Choosing a channel disconnects from the current one and connects to the new one right away.
-- Channel names keep the same letter height; long names are narrowed to fit.
-- The PTT chirp starts sooner after a press.
-- Receive audio is restored when the vendor launcher mutes the speaker after a transmission.
+## What has been tested
+
+On one real W6 PRO with Android 10:
+
+- Repeat Mode in both directions, on an analog channel and on a DMR simplex channel
+- Signing in to APRS for messages, and the message screens
+- AllStar connection
+
+Not yet tried on this radio with 1.7.25: sending and receiving an APRS message, ordinary UHF and DMR calls without Repeat Mode (they worked on 1.6.0), the volume keys waking the screen, and a first install on a radio that never had OmniLink.
 
 ## Edit accounts and channels
 
@@ -53,6 +45,13 @@ On the AnySecu, close the factory "Poc-DMR" app before using UHF mode; both use 
 4. In **Settings → Buttons & Bluetooth**, assign the PTT key if needed. Use **Audio & advanced**, mic source and mic gain settings to adjust the radio. Test PTT and receive audio with a suitable test node.
 
 Fresh installations receive the three starter accounts and do not auto-connect until configured. Existing accounts and channels are preserved on an in-place upgrade. Credentials are stored in the app's local storage; do not commit exports or screenshots containing them.
+
+## More features
+
+- **UHF mode:** the account button also steps to the radio's own module, with up to 6 zones of 32 channels.
+- **DMR:** set a channel's Type to "DMR digital" and enter its color code, time slot and talkgroup. Enter your own DMR ID under **RF Settings** before transmitting. Encryption is not supported. Saved DMR contacts show the name of who is talking.
+- **Channel knob:** changes channels in AllStar and UHF mode.
+- **GPS tracking:** sends the position to APRS, a private server, or both.
 
 ## Build and edit
 

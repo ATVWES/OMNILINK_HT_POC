@@ -25,4 +25,7 @@
     <string name="notif_channel">Radio keep-alive</string>
     <string name="notif_title">OmniLink HT Active</string>
     <string name="notif_text">Keeping the HamVoIP link and PTT alive</string>
+
+    <string name="wake_keys_label">OmniLink: any button wakes screen</string>
+    <string name="wake_keys_help">Turns the screen on when any button is pressed. It sees button presses only, not what is on the screen, and passes every press on.</string>
 </resources>
